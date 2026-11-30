@@ -76,7 +76,8 @@ function serve_headers(string $mime, string $name, bool $inlineWanted): array
         'Content-Type' => $type,
         'Content-Disposition' => ($inline ? 'inline' : 'attachment') . "; filename=\"$ascii\"; filename*=UTF-8''" . rawurlencode($name),
         'X-Content-Type-Options' => 'nosniff',
-        'Content-Security-Policy' => "sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'",
+        // Tarayıcıların PDF görüntüleyicisi sandbox altında açılmaz; PDF betik çalıştıramayan kendi görüntüleyicisinde açılır.
+        'Content-Security-Policy' => ($mime === 'application/pdf' && $inline ? '' : 'sandbox; ') . "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'",
         'Cache-Control' => 'private, max-age=0, must-revalidate',
         'Referrer-Policy' => 'no-referrer',
     ];

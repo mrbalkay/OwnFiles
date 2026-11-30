@@ -1,0 +1,9 @@
+# OwnFiles — herkese açık paylaşım ucu (/f/<token>). Her istek ön denetleyiciye gider.
+# Ayrı paylaşım sitesi bu dosyayı kullanmaz (AllowOverride None; yönlendirme vhost'ta).
+Options -Indexes
+DirectoryIndex index.php
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteCond %{ENV:REDIRECT_STATUS} ^$
+    RewriteRule ^ index.php [L]
+</IfModule>

@@ -5,8 +5,8 @@ if (preg_match('#^/(includes|install|config|storage|lang)(/|$)#', $path)) {
     http_response_code(403);
     return true;
 }
-if ($path === '/s' || str_starts_with($path, '/s/')) {
-    require __DIR__ . '/s/index.php'; // herkese açık paylaşım ucu
+if ($path === '/f' || str_starts_with($path, '/f/')) {
+    require __DIR__ . '/f/index.php'; // herkese açık paylaşım ucu
     return true;
 }
 if (preg_match('#^/api/(v\d+/.*)$#', $path, $m)) {

@@ -37,7 +37,10 @@ test('sunum: güvenli türler satır içi; metin text/plain', function () {
 test('sunum: her yanıtta nosniff, sandbox CSP, private önbellek, Türkçe ad', function () {
     $h = serve_headers('application/pdf', 'Kira Sözleşmesi.pdf', false);
     assert_eq('nosniff', $h['X-Content-Type-Options']);
-    assert_true(str_contains($h['Content-Security-Policy'], 'sandbox'));
+    assert_true(str_contains($h['Content-Security-Policy'], 'sandbox'), 'ek olarak inen PDF de sandbox');
+    assert_true(!str_contains(serve_headers('application/pdf', 'a.pdf', true)['Content-Security-Policy'], 'sandbox'), 'satır içi PDF görüntüleyici çalışsın');
+    assert_true(str_contains(serve_headers('image/png', 'a.png', true)['Content-Security-Policy'], 'sandbox'));
+    assert_true(str_contains(serve_headers('text/html', 'a.html', true)['Content-Security-Policy'], 'sandbox'));
     assert_true(str_contains($h['Content-Security-Policy'], "default-src 'none'"));
     assert_true(str_starts_with($h['Cache-Control'], 'private'));
     assert_true(str_contains($h['Content-Disposition'], "filename*=UTF-8''Kira%20S%C3%B6zle%C5%9Fmesi.pdf"));
