@@ -146,6 +146,10 @@ final class FormattingTests: XCTestCase {
         XCTAssertEqual(ErrorText.unreachable, "Sunucuya ulaşılamıyor — Tailscale bağlı mı?")
         XCTAssertEqual(ErrorText.forCode("name_exists"), "Bu klasörde aynı adda bir öğe var.")
         XCTAssertEqual(ErrorText.forCode("weird", fallback: "Sunucunun mesajı"), "Sunucunun mesajı")
+        XCTAssertEqual(ErrorText.forCode("validation_failed", fallback: "password_too_short"), "Parola en az 6 karakter olmalı.")
+        XCTAssertEqual(ErrorText.forCode("validation_failed", fallback: "some_unknown_code"), "Geçersiz değer.")
+        XCTAssertEqual(ErrorText.forCode("download_disabled", fallback: "Bu bağlantıda indirme kapalı."), "Bu bağlantıda indirme kapalı.")
+        XCTAssertEqual(ErrorText.forCode("weird_code", fallback: "weird_code"), "Sunucu hatası.")
         XCTAssertTrue(ErrorText.isUnreachable(urlErrorCode: -1004))
         XCTAssertFalse(ErrorText.isUnreachable(urlErrorCode: -999))
     }

@@ -1,0 +1,106 @@
+import SwiftUI
+
+struct RootView: View {
+    @EnvironmentObject private var session: Session
+
+    var body: some View {
+        Group {
+            if session.isLoggedIn {
+                MainTabView()
+            } else {
+                LoginView()
+            }
+        }
+        .task { if session.isLoggedIn { await session.refreshUser() } }
+    }
+}
+
+/// Sekmeler (M2): Ana sayfa, Yıldızlı, Paylaşılanlar, Dosyalar. Arama her sekmenin kökünde.
+struct MainTabView: View {
+    @EnvironmentObject private var uploads: UploadManager
+    @State private var showUploads = false
+
+    var body: some View {
+        TabView {
+            TabRoot(title: "Ana sayfa") { HomeView() }
+                .tabItem { Label("Ana sayfa", systemImage: "house") }
+            TabRoot(title: "Yıldızlı") { NodeCollectionView(source: .starred) }
+                .tabItem { Label("Yıldızlı", systemImage: "star") }
+            TabRoot(title: "Paylaşılanlar") { NodeCollectionView(source: .sharedWithMe) }
+                .tabItem { Label("Paylaşılanlar", systemImage: "person.2") }
+            TabRoot(title: "Dosyalar") { FolderView(folderId: nil, title: "Dosyalarım") }
+                .tabItem { Label("Dosyalar", systemImage: "folder") }
+        }
+        .overlay(alignment: .bottom) {
+            // Sekme çubuğunun hemen üstünde yükleme durumu.
+            if uploads.isRunning || !uploads.activeJobs.isEmpty {
+                UploadBanner { showUploads = true }
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 58)
+            }
+        }
+        .sheet(isPresented: $showUploads) { UploadsView().appEnvironment() }
+    }
+}
+
+/// Bir sekmedeki gezinme yığını (ekmek kırıntısıyla geri dönüş için).
+@MainActor
+final class TabRouter: ObservableObject {
+    @Published var path: [FolderRoute] = []
+
+    func open(folderId: String, name: String) {
+        path.append(FolderRoute(id: folderId, name: name))
+    }
+
+    /// Ekmek kırıntısı: yığında varsa oraya dön, yoksa (ör. aramadan gelindi) yığını o klasörle değiştir.
+    func jump(to item: PathItem?) {
+        guard let item else { path = []; return }
+        if let i = path.firstIndex(where: { $0.id == item.id }) {
+            path = Array(path.prefix(i + 1))
+        } else {
+            path = [FolderRoute(id: item.id, name: item.name)]
+        }
+    }
+}
+
+struct FolderRoute: Hashable {
+    let id: String
+    let name: String
+}
+
+/// Sekme kökü: gezinme yığını, arama, hesap düğmesi ve düğüm işlemleri.
+struct TabRoot<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: () -> Content
+    @StateObject private var router = TabRouter()
+    @StateObject private var actions = NodeActionCenter()
+    @State private var query = ""
+    @State private var showAccount = false
+
+    var body: some View {
+        NavigationStack(path: $router.path) {
+            Group {
+                if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    content()
+                } else {
+                    SearchResultsView(query: query)
+                }
+            }
+            .navigationTitle(title)
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "OwnFiles'da ara")
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { showAccount = true } label: { Image(systemName: "person.crop.circle") }
+                        .accessibilityLabel("Hesap")
+                }
+            }
+            .navigationDestination(for: FolderRoute.self) { r in
+                FolderView(folderId: r.id, title: r.name)
+            }
+        }
+        .environmentObject(router)
+        .environmentObject(actions)
+        .nodeActionHost(actions, router: router)
+        .sheet(isPresented: $showAccount) { AccountView().appEnvironment() }
+    }
+}

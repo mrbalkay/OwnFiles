@@ -38,7 +38,28 @@ enum ErrorText {
     static let unauthorized = "Oturumun süresi doldu; yeniden giriş yapın."
     static let invalidResponse = "Sunucudan beklenmeyen yanıt."
 
-    static func forCode(_ code: String, fallback: String? = nil) -> String {
+    /// Sunucunun doğrulama hatası mesajları (ValidationError kodları).
+    static let validationMessages: [String: String] = [
+        "invalid_name": "Geçersiz ad. Ad şu karakterleri içeremez: \\ / : * ? \" < > |",
+        "invalid_parent": "Hedef klasör geçersiz (bir klasör kendi içine taşınamaz).",
+        "invalid_expiry": "Geçersiz geçerlilik süresi.",
+        "password_too_short": "Parola en az 6 karakter olmalı.",
+        "invalid_size": "Dosya boyutu geçersiz.",
+        "chunk_too_large": "Parça çok büyük.",
+        "invalid_ids": "Geçersiz seçim.",
+        "invalid_sha256": "Dosya özeti geçersiz.",
+        "invalid_role": "Geçersiz rol.",
+        "invalid_email": "Geçersiz e-posta adresi.",
+        "too_long": "Metin çok uzun.",
+    ]
+
+    /// `fallback`: sunucunun mesajı. Kod biçimindeyse (boşluksuz, ör. "invalid_name") bilinen metne çevrilir,
+    /// bilinmiyorsa gösterilmez; cümleyse (sunucu Türkçe mesaj döndüyse) olduğu gibi kullanılır.
+    static func forCode(_ code: String, fallback rawFallback: String? = nil) -> String {
+        var fallback: String? = nil
+        if let raw = rawFallback?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
+            fallback = validationMessages[raw] ?? (raw.contains(" ") ? raw : nil)
+        }
         switch code {
         case "invalid_credentials": return "E-posta ya da parola hatalı."
         case "unauthorized", "invalid_token": return unauthorized
