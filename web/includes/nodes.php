@@ -34,6 +34,15 @@ function of_tx(callable $fn)
     }
 }
 
+/**
+ * Kullanıcının ağacındaki yapısal değişiklikleri sıraya sokar (eşzamanlı taşımalarda döngü, aynı klasörü iki kez
+ * oluşturma, geri yükleme/kalıcı silme yarışı). İşlemin İLK ifadesi olmalı ki sonraki okumalar güncel veriyi görsün.
+ */
+function tree_lock(int $u): void
+{
+    db_row('SELECT id FROM users WHERE id = ? FOR UPDATE', [$u]);
+}
+
 function node_not_found(): never
 {
     throw new ApiError(404, 'not_found', t('common.not_found'));
@@ -223,6 +232,7 @@ function folder_create(int $u, ?string $parentId, string $name): array
 {
     $name = name_clean($name);
     return of_tx(function () use ($u, $parentId, $name) {
+        tree_lock($u);
         $parent = node_folder($u, $parentId);
         $id = node_insert($u, $parent['id'] ?? null, 'folder', $name);
         change_record($u, $id, 'create');
@@ -232,6 +242,14 @@ function folder_create(int $u, ?string $parentId, string $name): array
 
 /** "a/b/c" yolundaki klasörleri (yoksa) oluşturur; son klasörün kimliğini döner. */
 function folder_ensure_path(int $u, ?string $parentId, string $relPath): ?string
+{
+    return of_tx(function () use ($u, $parentId, $relPath) {
+        tree_lock($u);
+        return folder_ensure_path_locked($u, $parentId, $relPath);
+    });
+}
+
+function folder_ensure_path_locked(int $u, ?string $parentId, string $relPath): ?string
 {
     $cur = node_folder($u, $parentId)['id'] ?? null;
     foreach (array_filter(explode('/', str_replace('\\', '/', $relPath)), fn($p) => $p !== '') as $part) {
@@ -253,6 +271,7 @@ function node_rename(int $u, string $id, string $name, ?int $ifVersion): array
 {
     $name = name_clean($name);
     return of_tx(function () use ($u, $id, $name, $ifVersion) {
+        tree_lock($u);
         $node = node_get($u, $id);
         node_check_version($node, $ifVersion);
         if ($node['name'] === $name) {
@@ -266,18 +285,21 @@ function node_rename(int $u, string $id, string $name, ?int $ifVersion): array
 function node_is_within(int $u, ?string $folderId, string $nodeId): bool
 {
     $cur = $folderId;
-    for ($i = 0; $cur !== null && $i < NODE_MAX_DEPTH; $i++) {
+    $seen = [];
+    while ($cur !== null && !isset($seen[$cur])) {
         if ($cur === $nodeId) {
             return true;
         }
+        $seen[$cur] = true;
         $cur = db_val('SELECT parent_id FROM nodes WHERE id = ? AND user_id = ?', [$cur, $u]) ?: null;
     }
-    return false;
+    return $cur !== null; // döngü (olmamalı): güvenli tarafta kal, reddet
 }
 
 function node_move(int $u, string $id, ?string $newParentId, ?int $ifVersion): array
 {
     return of_tx(function () use ($u, $id, $newParentId, $ifVersion) {
+        tree_lock($u);
         $node = node_get($u, $id);
         node_check_version($node, $ifVersion);
         $target = node_folder($u, $newParentId)['id'] ?? null;
@@ -307,6 +329,7 @@ function node_tree_size(int $u, array $node): int
 function node_copy(int $u, string $id, ?string $newParentId): array
 {
     return of_tx(function () use ($u, $id, $newParentId) {
+        tree_lock($u);
         $node = node_get($u, $id);
         $target = node_folder($u, $newParentId)['id'] ?? null;
         if ($node['kind'] === 'folder' && node_is_within($u, $target, $node['id'])) {
@@ -373,6 +396,7 @@ function node_descendants(int $u, string $id, ?string $sameTrash = null): array
 function node_trash(int $u, string $id): void
 {
     of_tx(function () use ($u, $id) {
+        tree_lock($u);
         $node = node_get($u, $id);
         $now = now_utc();
         $kids = array_values(array_filter(node_descendants($u, $id), fn($k) => db_val('SELECT trashed_at FROM nodes WHERE id = ?', [$k]) === null));
@@ -395,6 +419,7 @@ function trash_root(int $u, string $id): array
 function node_restore(int $u, string $id): array
 {
     return of_tx(function () use ($u, $id) {
+        tree_lock($u);
         $node = trash_root($u, $id);
         $parent = $node['parent_id'] !== null ? db_row('SELECT id, trashed_at FROM nodes WHERE id = ? AND user_id = ?', [$node['parent_id'], $u]) : null;
         $target = ($parent !== null && $parent['trashed_at'] === null) ? $parent['id'] : null;
@@ -427,6 +452,7 @@ function node_delete_one(int $u, string $id): void
 function node_purge(int $u, string $id): void
 {
     of_tx(function () use ($u, $id) {
+        tree_lock($u);
         trash_root($u, $id);
         foreach (array_reverse(node_descendants($u, $id)) as $k) {
             node_delete_one($u, $k);

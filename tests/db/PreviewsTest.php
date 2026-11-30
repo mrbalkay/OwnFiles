@@ -56,10 +56,24 @@ dbtest('önizleme: Office belgesi PDF\'e çevrilir (soffice varsa)', function ()
     file_put_contents("$d/a.txt", "Merhaba OwnFiles");
     // Minimal ODT yerine soffice'in açabildiği düz metin RTF kullanılır
     $rtf = "{\\rtf1\\ansi Merhaba OwnFiles\\par}";
+    putenv('OF_OFFICE_SANDBOX_OK=1');
     $n = put($u, null, 'belge.rtf', $rtf)['node'];
-    $job = db_row("SELECT * FROM jobs WHERE type = 'preview'");
+    $job = db_row("SELECT * FROM jobs WHERE type = 'office'");
     assert_eq('done', job_preview(json_decode($job['payload'], true)));
     $pdf = derived_find(hash('sha256', $rtf), 'pdf');
     assert_true($pdf !== null && str_starts_with((string) file_get_contents($pdf, false, null, 0, 5), '%PDF'));
     assert_true(derived_find(hash('sha256', $rtf), 'thumb') !== null);
+    putenv('OF_OFFICE_SANDBOX_OK');
+});
+
+dbtest('önizleme: ağsız olmayan süreçte Office dönüşümü çalışmaz (geri dönüş yok)', function () {
+    if (tools_detect(true)['soffice'] === null) {
+        skip('soffice yok');
+    }
+    $u = mk_user();
+    $rtf = "{\\rtf1\\ansi ağ testi\\par}";
+    put($u, null, 'b.rtf', $rtf);
+    $job = db_row("SELECT * FROM jobs WHERE type = 'office'");
+    assert_eq('skipped', job_preview(json_decode($job['payload'], true)));
+    assert_eq(null, derived_find(hash('sha256', $rtf), 'pdf'));
 });

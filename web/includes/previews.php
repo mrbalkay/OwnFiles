@@ -64,9 +64,10 @@ function preview_enqueue(string $sha256, string $mime, string $name): void
     if ($kind === null || $kind === 'text' || derived_find($sha256, 'thumb') !== null) {
         return;
     }
-    $queued = db_val("SELECT 1 FROM jobs WHERE type = 'preview' AND status IN ('queued','running') AND payload LIKE ? LIMIT 1", ['%"' . $sha256 . '"%']);
+    $queued = db_val("SELECT 1 FROM jobs WHERE type IN ('preview','office') AND status IN ('queued','running') AND payload LIKE ? LIMIT 1", ['%"' . $sha256 . '"%']);
     if ($queued === null) {
-        job_enqueue('preview', ['sha256' => $sha256, 'kind' => $kind, 'ext' => strtolower((string) pathinfo($name, PATHINFO_EXTENSION))], 6);
+        // Office dönüşümleri ayrı, ağsız işçide (ownfiles-office.service, PrivateNetwork=yes) çalışır.
+        job_enqueue($kind === 'office' ? 'office' : 'preview', ['sha256' => $sha256, 'kind' => $kind, 'ext' => strtolower((string) pathinfo($name, PATHINFO_EXTENSION))], 6);
     }
 }
 
@@ -181,15 +182,16 @@ function preview_office(string $src, string $sha, string $ext): bool
     @mkdir("$work/out", 0700, true);
     $in = "$work/input.$ext";
     copy($src, $in);
+    // Ağ yalıtımı işçi biriminden gelir (ownfiles-office.service: PrivateNetwork=yes). Ağsız değilse çalışmaz.
+    if (!office_sandboxed()) {
+        app_log('preview', 'Office dönüşümü atlandı: ağsız işçi değil (ownfiles-office.service)');
+        preview_rrmdir($work);
+        return false;
+    }
     $cmd = [$t['soffice'], '-env:UserInstallation=file://' . "$work/home", '--headless', '--norestore', '--nolockcheck', '--convert-to', 'pdf', '--outdir', "$work/out", $in];
-    $attempts = ($t['unshare'] ?? null) && config('preview.sandbox', true) ? [array_merge([$t['unshare'], '-rn', '--'], $cmd), $cmd] : [$cmd];
-    $ok = false;
-    foreach ($attempts as $argv) {
-        $r = tool_run($argv, OFFICE_TIMEOUT);
-        if ($r['code'] === 0 && is_file("$work/out/input.pdf") && filesize("$work/out/input.pdf") > 0) {
-            $ok = true;
-            break;
-        }
+    $r = tool_run($cmd, OFFICE_TIMEOUT);
+    $ok = $r['code'] === 0 && is_file("$work/out/input.pdf") && filesize("$work/out/input.pdf") > 0;
+    if (!$ok) {
         app_log('preview', 'soffice başarısız (' . $r['code'] . '): ' . mb_substr($r['err'], 0, 300));
     }
     if ($ok) {
@@ -199,6 +201,22 @@ function preview_office(string $src, string $sha, string $ext): bool
     }
     preview_rrmdir($work);
     return $ok;
+}
+
+/** Bu süreç ağsız mı? (yalnız loopback arayüzü; testlerde OF_OFFICE_SANDBOX_OK=1) */
+function office_sandboxed(): bool
+{
+    if (getenv('OF_OFFICE_SANDBOX_OK') === '1') {
+        return true;
+    }
+    $ifs = @scandir('/sys/class/net') ?: [];
+    $ifs = array_values(array_diff($ifs, ['.', '..', 'lo']));
+    return getenv('OF_OFFICE_WORKER') === '1' && $ifs === [];
+}
+
+function job_office(array $p): string
+{
+    return job_preview($p);
 }
 
 function preview_rrmdir(string $dir): void

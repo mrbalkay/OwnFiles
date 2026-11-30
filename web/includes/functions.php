@@ -89,7 +89,11 @@ function db(?PDO $set = null): PDO
 
 function db_connect(array $c): PDO
 {
-    $dsn = 'mysql:host=' . $c['host'] . ';port=' . (int) ($c['port'] ?? 3306) . ';charset=utf8mb4';
+    // Ağsız Office işçisi (PrivateNetwork=yes) veritabanına Unix soketiyle bağlanır: OF_DB_SOCKET=/run/mysqld/mysqld.sock
+    $sock = getenv('OF_DB_SOCKET');
+    $dsn = is_string($sock) && $sock !== ''
+        ? 'mysql:unix_socket=' . $sock . ';charset=utf8mb4'
+        : 'mysql:host=' . $c['host'] . ';port=' . (int) ($c['port'] ?? 3306) . ';charset=utf8mb4';
     if (!empty($c['name'])) {
         $dsn .= ';dbname=' . $c['name'];
     }
@@ -324,7 +328,9 @@ function rate_limit(string $key, int $max, int $windowSec): bool
 
 function client_ip(): string
 {
-    return (string) ($_SERVER['HTTP_CF_CONNECTING_IP'] ?? $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
+    // Yalnız REMOTE_ADDR: önünde Cloudflare yok; Funnel/serve arkasındaki gerçek IP'yi Apache mod_remoteip yazar.
+    // İstemcinin gönderdiği başlıklara (CF-Connecting-IP, X-Forwarded-For) güvenilmez.
+    return (string) ($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
 }
 
 function audit(?int $userId, string $action, string $details = ''): void

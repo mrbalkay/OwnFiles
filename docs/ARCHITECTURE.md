@@ -137,7 +137,8 @@ istemcileri içindir: sürüm tutmazsa dosya ezilmez, `ad (çakışan kopya YYYY
 
 ## 6. İş kuyruğu ve bakım
 
-- `preview` — küçük resim (vips → GD; ffmpeg; pdftoppm) ve Office → PDF (soffice, 120 sn, `unshare -rn` ile ağsız denenir).
-  İçerik başına bir kez; araç yoksa `skipped`.
+- `preview` — küçük resim (vips → GD; ffmpeg; pdftoppm). İçerik başına bir kez; araç yoksa `skipped`.
+- `office` — Office → PDF (soffice, 120 sn). Yalnız ağsız işçi (`ownfiles-office.service`, `PrivateNetwork=yes`) alır; genel işçi ve
+  cron almaz. Ağsız olmayan süreçte dönüşüm hiç çalışmaz (geri dönüş yok).
 - Tüketiciler: `bin/worker.php` (systemd `ownfiles-worker`), `bin/cron.php` (systemd timer, dakikalık).
 - Günlük bakım: çöpte 30 günü dolanlar, sürüm budama, yarım yüklemeler, eski zip'ler, blob GC, bütünlük denetimi (§7).

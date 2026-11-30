@@ -53,6 +53,11 @@ if (api_bearer_token() !== null) {
         csrf_verify();
     }
 }
+// Oturum dosya kilidi uzun akışlarda (video, büyük indirme/yükleme) tarayıcının diğer isteklerini bekletmesin.
+// Oturumu yalnız çıkış değiştirir.
+if (session_status() === PHP_SESSION_ACTIVE && !str_ends_with(rtrim($route, '/'), '/auth/logout')) {
+    session_write_close();
+}
 
 $body = [];
 $stream = null;

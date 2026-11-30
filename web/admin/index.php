@@ -42,7 +42,7 @@ $ig = $o['integrity'];
   <div class="card">
     <h2><?= e(t('admin.queue')) ?></h2>
     <p><?= e(t('admin.queued')) ?>: <?= (int) ($o['jobs']['queued'] ?? 0) ?> · <?= e(t('admin.running')) ?>: <?= (int) ($o['jobs']['running'] ?? 0) ?> · <?= e(t('admin.failed')) ?>: <?= (int) ($o['jobs']['failed'] ?? 0) ?></p>
-    <p class="muted"><?= e(t('admin.worker_last')) ?>: <?= admin_ago($o['worker_last']) ?> · <?= e(t('admin.cron_last')) ?>: <?= admin_ago($o['cron_last']) ?></p>
+    <p class="muted"><?= e(t('admin.worker_last')) ?>: <?= admin_ago($o['worker_last']) ?> · <?= e(t('admin.cron_last')) ?>: <?= admin_ago($o['cron_last']) ?><?php if (tools_detect()['soffice'] ?? null): ?> · <?= e(t('admin.office')) ?>: <?= admin_ago($o['office_last']) ?><?php endif; ?></p>
     <?php if ($o['worker_last'] === 0 && $o['cron_last'] === 0): ?><div class="alert alert-error"><?= e(t('admin.no_cron')) ?></div><?php endif; ?>
   </div>
 </div>

@@ -121,17 +121,30 @@ try {
         }
         if ($action === 'dl') {
             share_assert_download($s);
-        } elseif (!(int) $s['share']['allow_download'] && !in_array(preview_kind($node['mime'], $node['name']), ['image', 'video', 'pdf', 'text'], true)) {
+        } elseif (!(int) $s['share']['allow_download'] && !in_array(preview_kind($node['mime'], $node['name']), ['image', 'video', 'pdf', 'text', 'office'], true)) {
             share_assert_download($s);
         }
-        if ($action === 'raw' && preview_kind($node['mime'], $node['name']) === 'office' && ($pdf = derived_find($node['blob_sha256'], 'pdf')) !== null) {
+        if ($action === 'raw' && preview_kind($node['mime'], $node['name']) === 'office') {
+            // Office belgesi yalnız PDF önizlemesiyle satır içi gösterilir; asıl dosya "İndir" iznine bağlı.
+            $pdf = derived_find($node['blob_sha256'], 'pdf');
+            if ($pdf === null) {
+                sp_error(404, t('share.no_preview'));
+            }
             serve_file($pdf, 'application/pdf', pathinfo($node['name'], PATHINFO_FILENAME) . '.pdf', true);
         }
         serve_file(blob_path($node['blob_sha256']), $node['mime'], $node['name'], $action === 'raw');
     }
     if ($action === 'zip') {
         share_assert_download($s);
+        if (!share_zip_allowed($s)) {
+            sp_error(429, t('auth.too_many'));
+        }
+        // Aynı anda tek paylaşım zip'i (disk ve CPU koruması)
+        if ((int) db_val("SELECT GET_LOCK('of_share_zip', 0)") !== 1) {
+            sp_error(429, t('auth.too_many'));
+        }
         $z = zip_build($owner, [$node['id']]);
+        db_val("SELECT RELEASE_LOCK('of_share_zip')");
         register_shutdown_function(fn() => @unlink($z['path']));
         serve_file($z['path'], 'application/zip', $z['name'], false);
     }

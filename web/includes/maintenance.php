@@ -46,13 +46,20 @@ function blobs_gc(): int
     $n = 0;
     foreach (db_all('SELECT sha256 FROM blobs WHERE ref_count <= 0 AND released_at IS NOT NULL AND released_at < ?', [$cut]) as $r) {
         $sha = $r['sha256'];
-        // Yarışa karşı: satırı yalnız hâlâ kullanılmıyorsa sil
-        if (db_exec('DELETE FROM blobs WHERE sha256 = ? AND ref_count <= 0', [$sha]) === 1) {
-            @unlink(blob_path($sha));
-            foreach ([['thumb', 'webp'], ['thumb', 'jpg'], ['pdf', 'pdf']] as [$v, $ext]) {
-                @unlink(derived_path($sha, $v, $ext));
+        // Aynı içerik o anda yeniden yükleniyorsa (blob kilidi tutuluyor) dokunma; bir sonraki gece denenir.
+        if ((int) db_val('SELECT GET_LOCK(?, 0)', [blob_lock_name($sha)]) !== 1) {
+            continue;
+        }
+        try {
+            if (db_exec('DELETE FROM blobs WHERE sha256 = ? AND ref_count <= 0', [$sha]) === 1) {
+                @unlink(blob_path($sha));
+                foreach ([['thumb', 'webp'], ['thumb', 'jpg'], ['pdf', 'pdf']] as [$v, $ext]) {
+                    @unlink(derived_path($sha, $v, $ext));
+                }
+                $n++;
             }
-            $n++;
+        } finally {
+            db_val('SELECT RELEASE_LOCK(?)', [blob_lock_name($sha)]);
         }
     }
     return $n;

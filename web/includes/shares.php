@@ -135,7 +135,7 @@ function share_resolve(string $token, ?string $password, bool $passwordOk = fals
     if ($s === null || $s['revoked_at'] !== null || ($s['expires_at'] !== null && $s['expires_at'] < now_utc())) {
         node_not_found();
     }
-    $node = db_row(NODE_SELECT . ' WHERE n.id = ? AND n.user_id = ? AND n.trashed_at IS NULL', [$s['node_id'], $s['user_id']]);
+    $node = db_row(NODE_SELECT . " WHERE n.id = ? AND n.user_id = ? AND n.trashed_at IS NULL AND EXISTS (SELECT 1 FROM users u WHERE u.id = n.user_id AND u.status = 'active')", [$s['node_id'], $s['user_id']]);
     if ($node === null) {
         node_not_found();
     }
@@ -143,7 +143,8 @@ function share_resolve(string $token, ?string $password, bool $passwordOk = fals
         if ($password === null || $password === '') {
             throw new ApiError(401, 'password_required', 'Bu bağlantı parola korumalı.');
         }
-        if (!rate_limit('share-pw:' . client_ip() . ':' . $s['id'], 10, 900)) {
+        // IP başına 10/15 dk ve (IP'den bağımsız) paylaşım başına 50/saat
+        if (!rate_limit('share-pw:' . client_ip() . ':' . $s['id'], 10, 900) || !rate_limit('share-pw-all:' . $s['id'], 50, 3600)) {
             throw new ApiError(429, 'rate_limited', t('auth.too_many'));
         }
         if (!password_verify($password, $s['password_hash'])) {
@@ -171,6 +172,12 @@ function share_child(array $s, string $nodeId): array
         node_not_found();
     }
     return $n;
+}
+
+/** Paylaşımdan zip indirme: IP + paylaşım başına saatte 5 (diski doldurmaya karşı). */
+function share_zip_allowed(array $s): bool
+{
+    return rate_limit('share-zip:' . client_ip() . ':' . $s['share']['id'], 5, 3600);
 }
 
 function share_assert_download(array $s): void

@@ -1,0 +1,29 @@
+# OwnFiles Office → PDF dönüştürücüsü: yalnız 'office' işlerini alır ve AĞSIZ çalışır (kötü niyetli belgeye karşı).
+# Veritabanına Unix soketiyle bağlanır (PrivateNetwork altında TCP yok). install-ubuntu.sh --with-office kurar.
+[Unit]
+Description=OwnFiles Office preview worker (no network)
+After=mysql.service mariadb.service
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/ownfiles
+Environment=OF_OFFICE_WORKER=1
+Environment=OF_DB_SOCKET=/run/mysqld/mysqld.sock
+ExecStart=/usr/bin/php /var/www/ownfiles/bin/worker.php --types=office
+Restart=always
+RestartSec=10
+Nice=15
+PrivateNetwork=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=full
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+MemoryMax=2G
+
+[Install]
+WantedBy=multi-user.target

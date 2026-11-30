@@ -142,8 +142,14 @@ function upload_complete(string $id, int $userId): array
     if ((int) $row['received'] !== (int) $row['size']) {
         throw new ApiError(409, 'incomplete', 'Yükleme tamamlanmadı.', ['received' => (int) $row['received']]);
     }
+    // Büyük dosyalar: özet ve taşıma süre sınırına takılmasın, istemci koparsa da tamamlansın.
+    @set_time_limit(0);
+    ignore_user_abort(true);
     $file = upload_file($id);
-    $sha = hash_file('sha256', $file);
+    $sha = is_file($file) ? hash_file('sha256', $file) : false;
+    if ($sha === false) {
+        throw new ApiError(409, 'incomplete', 'Yükleme zaten tamamlanıyor ya da dosya kayboldu.', ['received' => 0]);
+    }
     if ($row['sha256'] !== null && $row['sha256'] !== $sha) {
         upload_discard($id);
         throw new ApiError(422, 'checksum_mismatch', 'Dosya özeti tutmuyor; yükleme baştan yapılmalı.');
@@ -151,7 +157,7 @@ function upload_complete(string $id, int $userId): array
     try {
         quota_check($userId, (int) $row['size']);
         $parent = $row['relative_path'] !== null ? folder_ensure_path($userId, $row['parent_id'], $row['relative_path']) : $row['parent_id'];
-        blob_put($file, $sha, true);
+        blob_put($file, $sha, true, true);
         return file_put($userId, $parent, $row['filename'], $sha, (int) $row['size'], $row['source'], $row['on_conflict'],
             $row['target_node_id'], $row['if_version'] !== null ? (int) $row['if_version'] : null);
     } finally {

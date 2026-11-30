@@ -51,28 +51,51 @@ function file_place_atomic(string $src, string $dest, bool $move): void
     }
 }
 
-/**
- * İçeriği depoya koyar (veya mevcut blobun sayacını artırır). Kaynağın gerçek özeti her durumda
- * doğrulanır: tutmazsa ValidationError('checksum_mismatch', 'sha256').
- */
-function blob_put(string $srcPath, string $sha256, bool $move = false): void
+/** Blob başına adlandırılmış kilit (blob_put ile GC aynı içerikte yarışmasın). */
+function blob_lock_name(string $sha256): string
 {
-    if (!is_sha256($sha256) || hash_file('sha256', $srcPath) !== $sha256) {
+    return 'of_blob_' . substr($sha256, 0, 48);
+}
+
+/** $fn'i blob kilidi altında çalıştırır (en çok 30 sn bekler). */
+function with_blob_lock(string $sha256, callable $fn)
+{
+    $name = blob_lock_name($sha256);
+    if ((int) db_val('SELECT GET_LOCK(?, 30)', [$name]) !== 1) {
+        throw new RuntimeException('İçerik kilidi alınamadı; tekrar deneyin.');
+    }
+    try {
+        return $fn();
+    } finally {
+        db_val('SELECT RELEASE_LOCK(?)', [$name]);
+    }
+}
+
+/**
+ * İçeriği depoya koyar (veya mevcut blobun sayacını artırır). Kaynağın gerçek özeti doğrulanır:
+ * tutmazsa ValidationError('checksum_mismatch', 'sha256'). $verified: çağıran özeti bu dosyadan az önce
+ * kendisi hesapladıysa (upload_complete) ikinci kez hesaplanmaz — büyük dosyalarda süre sınırı aşılmasın.
+ */
+function blob_put(string $srcPath, string $sha256, bool $move = false, bool $verified = false): void
+{
+    if (!is_sha256($sha256) || (!$verified && hash_file('sha256', $srcPath) !== $sha256)) {
         if ($move) {
             @unlink($srcPath);
         }
         throw new ValidationError('checksum_mismatch', 'sha256');
     }
-    $dest = blob_path($sha256);
-    if (is_file($dest) && filesize($dest) === filesize($srcPath)) {
-        if ($move) {
-            @unlink($srcPath);
+    with_blob_lock($sha256, function () use ($srcPath, $sha256, $move) {
+        $dest = blob_path($sha256);
+        if (is_file($dest) && filesize($dest) === filesize($srcPath)) {
+            if ($move) {
+                @unlink($srcPath);
+            }
+        } else {
+            file_place_atomic($srcPath, $dest, $move);
         }
-    } else {
-        file_place_atomic($srcPath, $dest, $move);
-    }
-    db_exec('INSERT INTO blobs (sha256, size, ref_count, created_at) VALUES (?, ?, 1, ?)
-             ON DUPLICATE KEY UPDATE ref_count = ref_count + 1, released_at = NULL', [$sha256, (int) filesize($dest), now_utc()]);
+        db_exec('INSERT INTO blobs (sha256, size, ref_count, created_at) VALUES (?, ?, 1, ?)
+                 ON DUPLICATE KEY UPDATE ref_count = ref_count + 1, released_at = NULL', [$sha256, (int) filesize($dest), now_utc()]);
+    });
 }
 
 /** Var olan blobun sayacını artırır (kopyalama, sürüm geri yükleme). */

@@ -220,6 +220,7 @@ function api_node_patch(array $user, string $id, array $b): array
     $u = (int) $user['id'];
     $ifv = isset($b['if_version']) && $b['if_version'] !== null ? (int) $b['if_version'] : null;
     return api_ok(['node' => node_json(of_tx(function () use ($u, $id, $b, $ifv) {
+        tree_lock($u);
         $n = node_get($u, $id);
         if (isset($b['name']) && $b['name'] !== $n['name']) {
             $n = node_rename($u, $id, (string) $b['name'], $ifv);
@@ -322,7 +323,7 @@ function api_node_pdf(array $user, string $id): array
 
 function api_search(array $user, array $q): array
 {
-    $term = trim((string) ($q['q'] ?? ''));
+    $term = trim((string) (Normalizer::normalize((string) ($q['q'] ?? ''), Normalizer::FORM_C) ?: ''));
     if ($term === '' || mb_strlen($term) > 200) {
         return api_ok(['nodes' => []]);
     }

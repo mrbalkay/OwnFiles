@@ -75,6 +75,7 @@ function file_put(int $u, ?string $parentId, string $name, string $sha256, int $
             throw new ValidationError('invalid_on_conflict', 'on_conflict');
         }
         $res = of_tx(function () use ($u, $parentId, $name, $sha256, $size, $source, $onConflict, $targetNodeId, $ifVersion) {
+            tree_lock($u);
             if ($targetNodeId !== null) {
                 $node = node_get($u, $targetNodeId);
                 if ($node['kind'] !== 'file') {
@@ -148,6 +149,7 @@ function version_restore(int $u, string $nodeId, int $versionId): array
 {
     $v = file_version_row($u, $nodeId, $versionId);
     return of_tx(function () use ($u, $nodeId, $v) {
+        tree_lock($u);
         $node = node_get($u, $nodeId);
         if ((int) $node['current_version_id'] === (int) $v['id']) {
             return node_json($node);

@@ -25,7 +25,8 @@ systemd birimleri. Erişim yalnız Tailscale üzerindendir; yedeği OwnMemories'
    (Office dosyaları yine indirilebilir, iPhone'da zaten açılır).
 3. Betiğin sonunda yazan adresi açın (`https://<makine>…:8444/setup.php`) ve veritabanı parolasını, depo klasörünü
    (`/srv/ownfiles`) ve uygulama adresini girin; yönetici hesabınızı oluşturun.
-4. İşçiyi başlatın: `sudo systemctl start ownfiles-worker`
+4. İşçileri başlatın: `sudo systemctl start ownfiles-worker ownfiles-office` (ikincisi yalnız `--with-office` ile; Office
+   belgelerini **ağ bağlantısı olmadan** PDF'e çevirir, veritabanına Unix soketiyle bağlanır)
 5. Yönetim → Sistem'de araçların (vips, ffmpeg, pdftoppm, soffice) "var" olduğunu görün.
 
 Betik `tailscale serve --bg --https=8444 http://127.0.0.1:8092` komutunu kendisi çalıştırır. OwnMemories'in 443

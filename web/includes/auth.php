@@ -139,7 +139,7 @@ function api_token_issue(int $userId, string $name, string $platform): string
 {
     $token = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
     db_exec('INSERT INTO api_tokens (user_id, token_hash, name, platform, created_at, last_used_at) VALUES (?, ?, ?, ?, ?, ?)', [
-        $userId, hash('sha256', $token), mb_substr($name, 0, 120), in_array($platform, ['ios', 'web'], true) ? $platform : 'ios', now_utc(), now_utc(),
+        $userId, hash('sha256', $token), mb_substr($name, 0, 120), in_array($platform, ['ios', 'windows', 'web'], true) ? $platform : 'ios', now_utc(), now_utc(),
     ]);
     return $token;
 }

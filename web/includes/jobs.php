@@ -19,7 +19,7 @@ function job_enqueue(string $type, array $payload, int $priority = 5, int $delay
 }
 
 /** Bir iş alır ve kilitler; yoksa null. Payload dizi olarak döner. */
-function job_claim(string $workerId): ?array
+function job_claim(string $workerId, ?array $types = null): ?array
 {
     $now = now_utc();
     // Çöken işçilerin (ör. PHP bellek hatası) işleri: deneme hakkı varsa kuyruğa döner, yoksa başarısız olur.
@@ -27,8 +27,9 @@ function job_claim(string $workerId): ?array
         job_fail($stale, 'İşçi yanıt vermeden durdu (zaman aşımı veya bellek hatası)', 0);
     }
     $token = mb_substr($workerId, 0, 40) . ':' . bin2hex(random_bytes(6));
+    $typeSql = $types !== null && $types !== [] ? ' AND type IN (' . db_in($types) . ')' : '';
     $n = db_exec("UPDATE jobs SET status = 'running', locked_by = ?, locked_at = ?, attempts = attempts + 1, updated_at = ?
-                  WHERE status = 'queued' AND run_after <= ? ORDER BY priority, id LIMIT 1", [$token, $now, $now, $now]);
+                  WHERE status = 'queued' AND run_after <= ?$typeSql ORDER BY priority, id LIMIT 1", array_merge([$token, $now, $now, $now], $types ?? []));
     if ($n === 0) {
         return null;
     }
@@ -71,18 +72,25 @@ function job_handlers(): array
     $h = ['noop' => fn(array $p): string => 'done'];
     if (function_exists('job_preview')) {
         $h['preview'] = 'job_preview';
+        $h['office'] = 'job_office';
     }
     return array_merge($h, $GLOBALS['__of_job_handlers_extra'] ?? []);
 }
 
 /** $budgetSec süresince iş işler; işlenen iş sayısını döner. */
-function jobs_run_for(int $budgetSec, string $workerId): int
+/** Genel işçinin (ve cron'un) aldığı iş türleri: Office dönüşümleri hariç her şey. */
+function job_types_general(): array
+{
+    return array_values(array_diff(array_keys(job_handlers()), ['office']));
+}
+
+function jobs_run_for(int $budgetSec, string $workerId, ?array $types = null): int
 {
     $deadline = microtime(true) + $budgetSec;
     $handlers = job_handlers();
     $n = 0;
     while (microtime(true) < $deadline) {
-        $job = job_claim($workerId);
+        $job = job_claim($workerId, $types ?? job_types_general());
         if ($job === null) {
             break;
         }
