@@ -64,7 +64,7 @@ Node nesnesine eklenen alanlar: `owner:{id,name}`, `access:"owner"|"editor"|"com
 | GET | `shared-with-me` | – | `{nodes:[Node]}` (bana doğrudan paylaşılan kökler) |
 | GET · POST | `nodes/{id}/comments` | `{body}` (≤ 4000) | `{comments:[{id,user:{id,name},body,created_at}]}` / 201 `{comment}` |
 | DELETE | `comments/{id}` | – | `{ok}` |
-| GET | `nodes/{id}/activity` | `limit≤200` | `{activity:[{at,user:{id,name},action,detail}]}` |
+| GET | `nodes/{id}/activity` | `limit≤200` | `{activity:[{at,user:{id,name},action,detail,node:{id,name}}]}` (`node`: etkinliğin ait olduğu öğe; klasörde alt öğe olabilir) |
 | GET | `search` | `q`, `type`, `modified` (`today\|7d\|30d\|this_year\|last_year`), `after`, `before`, `owner=me\|others`, `starred=1`, `in=<klasör>` | `{nodes}` |
 | GET | `storage` | `limit≤200`, `offset` | `{used_bytes, quota_bytes, trash_bytes, versions_bytes, files:[Node]}` (boyuta göre) |
 | GET | `home` | – | `{recent:[Node], folders:[Node]}` |

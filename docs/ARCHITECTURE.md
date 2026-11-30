@@ -70,7 +70,8 @@ Blob yazımı: kaynak özeti her zaman yeniden hesaplanır → `tmp/`'ye kopya �
 - `file_versions` — id, node_id, blob_sha256, size, created_at, created_by, source (`web`/`ios`/`windows`/`app`/`restore`/`import`)
 - `changes` — seq (artan), user_id, node_id, op `create|update|rename|move|trash|restore|delete`, at
 - `shares` — user_id (düğümün sahibi), created_by (oluşturan: sahip ya da düzenleyen), token_hash (sha256), password_hash, expires_at,
-  allow_download, revoked_at, access_count
+  allow_download, revoked_at, access_count. Bağlantıyı sahip her zaman, oluşturan düzenleyen yalnız düğümde düzenleyen rolü
+  sürdükçe görür ve yönetir (`GET/PATCH/DELETE shares`); rolünü kaybedince bağlantı listesinden düşer, değiştirme 404.
 - `node_members` — (node_id, user_id) PK, role `viewer`/`commenter`/`editor`, created_by, created_at — kişilerle paylaşım
 - `node_comments` — id, node_id, user_id, body (düz metin ≤ 4000), created_at
 - `node_activity` — id, node_id, user_id (yapan), action, detail, at — etkinlik paneli ve Ana sayfa önerileri
@@ -83,7 +84,8 @@ Blob yazımı: kaynak özeti her zaman yeniden hesaplanır → `tmp/`'ye kopya �
 - Görüntüleyen: listeleme, içerik/küçük resim/PDF, sürümleri görme, zip, etkinlik, yorumları okuma, kopyalama (kendi alanına),
   kısayol ekleme (kendi klasörüne), kişisel yıldız. Yorumcu: + yorum yazma. Düzenleyen: + klasör oluşturma, yükleme/yeni sürüm,
   yeniden adlandırma, paylaşılan ağaç **içinde** taşıma, çöpe atma, sürüm geri yükleme, metin kaydetme, renk/açıklama,
-  bağlantı oluşturma, üye ekleme/değiştirme/çıkarma. Yalnız sahip: çöpü görme, geri yükleme, kalıcı silme.
+  bağlantı oluşturma, üye ekleme/değiştirme/çıkarma, **kendi çöpe attığı** öğeyi geri yükleme (yalnız rolü sürüyorsa ve üst
+  klasör çöpte değilse; "Geri al" bunun için). Yalnız sahip: çöpü görme, başkasının çöpe attığını geri yükleme, kalıcı silme.
 - Paylaşılan ağaçta düzenleyenin oluşturduğu düğümün sahibi ağacın sahibidir; kota sahibin kotasıdır, `created_by` ayrıca
   saklanır; ağaç kilidi sahibin kullanıcı satırıdır. Başka sahibin klasörüne taşıma 422 `validation_failed` `field=parent_id`,
   sahip olmayanın köke taşıması 403. Sahiplik devri yok.
@@ -139,7 +141,7 @@ Blob yazımı: kaynak özeti her zaman yeniden hesaplanır → `tmp/`'ye kopya �
 | PATCH | `nodes/{id}` | `{name?, parent_id?, is_starred?, color?, description?, if_version?}` | `{node}` — `parent_id` anahtarı varsa taşır (null = kök); `color`/`description` null ya da "" temizler |
 | DELETE | `nodes/{id}` | – | `{ok}` — çöpe taşır |
 | POST | `nodes/copy` · `nodes/move` | `{ids:[…≤1000], parent_id}` | `{done:[Node], failed:[{id,code}]}` — kopya adı çakışırsa `ad (kopya).uz` |
-| POST | `nodes/trash` · `nodes/restore` · `nodes/purge` | `{ids}` | `{done, failed}` — purge yalnız çöpteki kök |
+| POST | `nodes/trash` · `nodes/restore` · `nodes/purge` | `{ids}` | `{done, failed}` — purge yalnız sahip, çöpteki kök; restore sahip ya da çöpe atan düzenleyen (§ roller) |
 | POST | `trash/empty` | – | `{purged}` |
 | GET | `nodes/{id}/content` | `inline=1` | dosya; satır içi yalnız güvenli türler (§5) |
 | GET | `nodes/{id}/thumb` | – | görüntü; yoksa 202 + SVG yer tutucu |
