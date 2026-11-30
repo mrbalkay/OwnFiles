@@ -507,9 +507,9 @@ function node_tree_size(int $u, array $node): int
 }
 
 /** Kopyalar: kaynakta görüntüleyen, hedefte düzenleyen rolü; kopyanın sahibi ve kotası hedefin sahibi. */
-function node_copy(int $u, string $id, ?string $newParentId, ?string $forceName = null): array
+function node_copy(int $u, string $id, ?string $newParentId, bool $alwaysSuffix = false): array
 {
-    return of_tx(function () use ($u, $id, $newParentId, $forceName) {
+    return of_tx(function () use ($u, $id, $newParentId, $alwaysSuffix) {
         tree_lock_node($u, $newParentId);
         $node = node_get($u, $id);
         $folder = node_folder($u, $newParentId, 'editor');
@@ -519,9 +519,9 @@ function node_copy(int $u, string $id, ?string $newParentId, ?string $forceName 
             throw new ValidationError('invalid_parent', 'parent_id');
         }
         quota_check($dst, node_tree_size($u, $node));
-        $name = $forceName ?? $node['name'];
-        if (name_taken($dst, $target, $name)) {
-            $name = name_free_variant($dst, $target, $node['name'], t('files.copy_suffix'));
+        $name = $node['name'];
+        if ($alwaysSuffix || name_taken($dst, $target, $name)) {
+            $name = name_free_variant($dst, $target, $name, t('files.copy_suffix'));
         }
         $newId = node_copy_into($dst, $u, $node, $target, $name);
         activity_log($newId, $u, 'copy', $node['name']);

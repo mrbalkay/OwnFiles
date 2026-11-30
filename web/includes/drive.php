@@ -1,10 +1,17 @@
 <?php
 /**
  * OwnFiles — Google Drive eşdeğerliği uçları (docs/superpowers/specs/2026-11-30-drive-parity-and-ios-design.md §4):
- * kişilerle paylaşım (üyeler), benimle paylaşılanlar, yıldızlılar.
+ * kişilerle paylaşım (üyeler), benimle paylaşılanlar, yıldızlılar, etkinlik, yorumlar, kısayollar, renk/açıklama,
+ * kopyasını oluştur.
  * Erişim her zaman node_access() üzerinden: erişimi olmayana 404, rolü yetmeyene 403.
  */
 declare(strict_types=1);
+
+/** Klasör renkleri (Drive'ın 24 renginden 12'si). */
+const FOLDER_COLORS = ['#ac725e', '#f83a22', '#ff7537', '#fad165', '#16a765', '#7bd148', '#42d692', '#9fe1e7', '#4986e7', '#9a9cff', '#cd74e6', '#c2c2c2'];
+const COMMENT_MAX = 4000;
+const DESCRIPTION_MAX = 1000;
+const ACTIVITY_SCAN_MAX = 5000;
 
 /* --------------------------------------------------------------- üyeler (W1) */
 
@@ -124,6 +131,155 @@ function starred_list(int $u): array
     return array_merge($own, $others);
 }
 
+/* -------------------------------------------------------------- etkinlik (W2) */
+
+/** Düğümün (klasörse alt öğelerinin de) etkinliği, yeni önce. "open" kayıtları gösterilmez. */
+function activity_list(int $u, string $id, int $limit = 50): array
+{
+    $node = node_get($u, $id);
+    $limit = max(1, min(200, $limit));
+    $ids = [$node['id']];
+    if ($node['kind'] === 'folder') {
+        $ids = array_merge($ids, array_slice(node_descendants((int) $node['user_id'], $node['id']), 0, ACTIVITY_SCAN_MAX));
+    }
+    $rows = [];
+    foreach (array_chunk($ids, 1000) as $chunk) {
+        $rows = array_merge($rows, db_all("SELECT a.id, a.node_id, a.user_id, a.action, a.detail, a.at, us.name AS user_name, n.name AS node_name
+            FROM node_activity a LEFT JOIN users us ON us.id = a.user_id LEFT JOIN nodes n ON n.id = a.node_id
+            WHERE a.node_id IN (" . db_in($chunk) . ") AND a.action <> 'open' ORDER BY a.at DESC, a.id DESC LIMIT $limit", $chunk));
+    }
+    usort($rows, fn($x, $y) => strcmp($y['at'], $x['at']) ?: (int) $y['id'] <=> (int) $x['id']);
+    return array_map(fn($r) => [
+        'at' => iso($r['at']),
+        'user' => ['id' => (int) $r['user_id'], 'name' => (string) ($r['user_name'] ?? '')],
+        'action' => $r['action'],
+        'detail' => $r['detail'],
+        'node' => ['id' => $r['node_id'], 'name' => (string) ($r['node_name'] ?? '')],
+    ], array_slice($rows, 0, $limit));
+}
+
+/** Açma kaydı (Ana sayfa önerileri için); aynı kişi/düğüm için 10 dakikada bir. */
+function activity_open(int $u, string $nodeId): void
+{
+    $recent = db_val("SELECT 1 FROM node_activity WHERE user_id = ? AND node_id = ? AND action = 'open' AND at > ? LIMIT 1", [$u, $nodeId, gmdate('Y-m-d H:i:s', time() - 600)]);
+    if ($recent === null) {
+        activity_log($nodeId, $u, 'open');
+    }
+}
+
+/* -------------------------------------------------------------- yorumlar (W3) */
+
+function comment_json(array $r): array
+{
+    return ['id' => (int) $r['id'], 'user' => ['id' => (int) $r['user_id'], 'name' => (string) ($r['user_name'] ?? '')], 'body' => $r['body'], 'created_at' => iso($r['created_at'])];
+}
+
+const COMMENT_SELECT = 'SELECT c.*, us.name AS user_name FROM node_comments c LEFT JOIN users us ON us.id = c.user_id';
+
+function comments_list(int $u, string $id): array
+{
+    $node = node_get($u, $id);
+    return array_map('comment_json', db_all(COMMENT_SELECT . ' WHERE c.node_id = ? ORDER BY c.created_at, c.id', [$node['id']]));
+}
+
+/** Yorum ekler (yorumcu ve üstü). Gövde düz metindir; istemci HTML olarak göstermez. */
+function comment_add(int $u, string $id, $body): array
+{
+    $node = node_access($u, $id, 'commenter');
+    $body = is_string($body) ? trim(str_replace("\r\n", "\n", $body)) : '';
+    if ($body === '' || mb_strlen($body) > COMMENT_MAX || !mb_check_encoding($body, 'UTF-8')) {
+        throw new ValidationError('invalid_body', 'body');
+    }
+    db_exec('INSERT INTO node_comments (node_id, user_id, body, created_at) VALUES (?, ?, ?, ?)', [$node['id'], $u, $body, now_utc()]);
+    $cid = (int) db()->lastInsertId();
+    activity_log($node['id'], $u, 'comment', mb_substr($body, 0, 100));
+    return comment_json(db_row(COMMENT_SELECT . ' WHERE c.id = ?', [$cid]));
+}
+
+/** Yorumu siler: yorumun sahibi ya da dosyanın sahibi; erişimi olmayana 404, diğerlerine 403. */
+function comment_delete(int $u, int $commentId): void
+{
+    $c = db_row('SELECT * FROM node_comments WHERE id = ?', [$commentId]) ?? node_not_found();
+    $node = node_get($u, $c['node_id']);
+    if ((int) $c['user_id'] !== $u && $node['_access'] !== 'owner') {
+        node_forbidden();
+    }
+    db_exec('DELETE FROM node_comments WHERE id = ?', [$commentId]);
+}
+
+/* ------------------------------------------------------------- kısayollar (W4) */
+
+/** Hedefe işaret eden kısayol oluşturur (hedefte görüntüleyen, klasörde düzenleyen rolü). */
+function shortcut_create(int $u, $targetId, ?string $parentId): array
+{
+    return of_tx(function () use ($u, $targetId, $parentId) {
+        tree_lock_node($u, $parentId);
+        $target = node_get($u, is_string($targetId) ? $targetId : '');
+        if ($target['kind'] === 'shortcut') {
+            throw new ValidationError('invalid_target', 'target_id');
+        }
+        $folder = node_folder($u, $parentId, 'editor');
+        $o = folder_owner($u, $folder);
+        $pid = $folder['id'] ?? null;
+        $name = name_taken($o, $pid, $target['name']) ? name_free_numbered($o, $pid, $target['name']) : $target['name'];
+        $id = node_insert($o, $pid, 'shortcut', $name, 0, '', $u, $target['id']);
+        change_record($o, $id, 'create');
+        activity_log($id, $u, 'shortcut', $target['name']);
+        return node_get($u, $id);
+    });
+}
+
+/* -------------------------------------------------------- renk / açıklama (W5) */
+
+/** PATCH'teki color/description alanlarını uygular (düzenleyen). Değişiklik yoksa düğümü olduğu gibi döner. */
+function node_set_meta(int $u, string $id, array $b): array
+{
+    $node = node_access($u, $id, 'editor');
+    $set = [];
+    if (array_key_exists('color', $b)) {
+        $color = $b['color'] === null || $b['color'] === '' ? null : strtolower((string) $b['color']);
+        if ($color !== null && ($node['kind'] !== 'folder' || !in_array($color, FOLDER_COLORS, true))) {
+            throw new ValidationError('invalid_color', 'color');
+        }
+        if ($color !== $node['color']) {
+            $set['color'] = $color;
+        }
+    }
+    if (array_key_exists('description', $b)) {
+        $desc = $b['description'] === null ? null : trim((string) $b['description']);
+        $desc = $desc === '' ? null : $desc;
+        if ($desc !== null && mb_strlen($desc) > DESCRIPTION_MAX) {
+            throw new ValidationError('description_too_long', 'description');
+        }
+        if ($desc !== $node['description']) {
+            $set['description'] = $desc;
+        }
+    }
+    if ($set === []) {
+        return $node;
+    }
+    $r = node_update((int) $node['user_id'], $node, $set, 'update');
+    activity_log($node['id'], $u, 'edit', implode(',', array_keys($set)));
+    return $r;
+}
+
+/* ------------------------------------------------------ kopyasını oluştur (W13) */
+
+/** Aynı klasörde "ad (kopya)"; o klasörde düzenleme yetkisi yoksa kendi köküne. */
+function node_copy_here(int $u, string $id): array
+{
+    $node = node_get($u, $id);
+    $target = null;
+    if ($node['parent_id'] !== null) {
+        try {
+            $target = node_folder($u, $node['parent_id'], 'editor')['id'];
+        } catch (ApiError $e) {
+            $target = null;
+        }
+    }
+    return node_copy($u, $id, $target, true);
+}
+
 /* ----------------------------------------------------------------- yollar */
 
 function api_drive_routes(?array $user, array $body, array $query, string $uuid): array
@@ -135,5 +291,11 @@ function api_drive_routes(?array $user, array $body, array $query, string $uuid)
         ['DELETE', "#^/v1/nodes/$uuid/members/(\d+)$#", function ($m) use ($user) { member_remove(api_uid($user), $m[1], (int) $m[2]); return api_ok(['ok' => true]); }],
         ['GET', '#^/v1/shared-with-me$#', fn() => api_nodes_out(shared_with_me(api_uid($user)))],
         ['GET', '#^/v1/starred$#', fn() => api_nodes_out(starred_list(api_uid($user)))],
+        ['GET', "#^/v1/nodes/$uuid/activity$#", fn($m) => api_ok(['activity' => activity_list(api_uid($user), $m[1], (int) ($query['limit'] ?? 50))])],
+        ['GET', "#^/v1/nodes/$uuid/comments$#", fn($m) => api_ok(['comments' => comments_list(api_uid($user), $m[1])])],
+        ['POST', "#^/v1/nodes/$uuid/comments$#", fn($m) => api_ok(['comment' => comment_add(api_uid($user), $m[1], $body['body'] ?? null)], 201)],
+        ['DELETE', '#^/v1/comments/(\d+)$#', function ($m) use ($user) { comment_delete(api_uid($user), (int) $m[1]); return api_ok(['ok' => true]); }],
+        ['POST', '#^/v1/shortcuts$#', fn() => api_ok(['node' => node_json(shortcut_create(api_uid($user), $body['target_id'] ?? null, api_opt_id($body, 'parent_id')))], 201)],
+        ['POST', "#^/v1/nodes/$uuid/copy-here$#", fn($m) => api_ok(['node' => node_json(node_copy_here(api_uid($user), $m[1]))], 201)],
     ];
 }

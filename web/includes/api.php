@@ -237,6 +237,9 @@ function api_node_patch(array $user, string $id, array $b): array
         if (array_key_exists('is_starred', $b)) {
             $n = node_set_starred($u, $id, api_bool($b['is_starred']));
         }
+        if (array_key_exists('color', $b) || array_key_exists('description', $b)) {
+            $n = node_set_meta($u, $id, $b);
+        }
         return $n;
     }))]);
 }
@@ -283,6 +286,9 @@ function api_node_content(array $user, string $id, ?int $versionId, bool $inline
     $sha = $versionId !== null ? file_version_row($u, $id, $versionId)['blob_sha256'] : $n['blob_sha256'];
     if ($sha === null || !is_file(blob_path($sha))) {
         throw new ApiError(410, 'content_missing', 'Dosyanın içeriği diskte bulunamadı; yöneticiye bildirin.');
+    }
+    if ($versionId === null && function_exists('activity_open')) {
+        activity_open($u, $n['id']);
     }
     return ['status' => 200, 'file' => ['path' => blob_path($sha), 'mime' => $n['mime'], 'name' => $n['name'], 'inline' => $inline]];
 }
