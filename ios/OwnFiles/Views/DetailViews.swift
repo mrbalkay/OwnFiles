@@ -1,30 +1,107 @@
 import SwiftUI
 
-/// Hedef klasör seçici (taşı / kopyala). Kendi dosyalarımın ağacında gezinir.
+/// Hedef klasör seçici (taşı / kopyala). Kendi dosyalarımın ağacında ve "Benimle paylaşılanlar" altındaki,
+/// düzenleme yetkim olan paylaşılan klasörlerde gezinir. Paylaşılan bir ağaçtaki öğe taşınırken seçici o ağacın
+/// içinde (öğenin bulunduğu klasörde) açılır: düzenleyen yalnız paylaşılan ağaç içinde taşıyabilir (W1).
 struct FolderPicker: View {
     let title: String
     let actionTitle: String
     /// Taşınan klasörün kendisi listede gösterilmez (kendi içine taşınamaz; asıl denetim sunucuda).
     let excluding: String?
+    /// Taşınan öğe; başkasına aitse seçici paylaşılan ağacın içinde başlar.
+    var source: Node? = nil
     let onPick: (String?) -> Void
+    @EnvironmentObject private var session: Session
     @Environment(\.dismiss) private var dismiss
+    @State private var path: [PickerRoute] = []
+    @State private var located = false
 
     var body: some View {
-        NavigationStack {
-            FolderPickerLevel(folderId: nil, name: "Dosyalarım", actionTitle: actionTitle, excluding: excluding) { id in
-                onPick(id)
-                dismiss()
-            }
-            .navigationDestination(for: FolderRoute.self) { r in
-                FolderPickerLevel(folderId: r.id, name: r.name, actionTitle: actionTitle, excluding: excluding) { id in
-                    onPick(id)
-                    dismiss()
+        NavigationStack(path: $path) {
+            FolderPickerLevel(folderId: nil, name: "Dosyalarım", actionTitle: actionTitle, excluding: excluding, choose: pick)
+                .navigationDestination(for: PickerRoute.self) { r in
+                    switch r {
+                    case let .folder(id, name):
+                        FolderPickerLevel(folderId: id, name: name, actionTitle: actionTitle, excluding: excluding, choose: pick)
+                    case .sharedWithMe:
+                        SharedFolderPickerList(excluding: excluding)
+                    }
+                }
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Vazgeç") { dismiss() } }
+                }
+        }
+        .task { await locate() }
+    }
+
+    private func pick(_ id: String?) {
+        onPick(id)
+        dismiss()
+    }
+
+    /// Başkasına ait öğe: GET nodes/{id} `path` (sunucuda paylaşılan köke kırpılır) ile ağacın içinde aç.
+    private func locate() async {
+        guard !located, let source, !source.isOwner, let client = session.client else { return }
+        located = true
+        guard let env = try? await client.node(source.id) else { return }
+        let stack = FolderPickerStart.stack(for: source, path: env.path ?? [])
+        guard !stack.isEmpty, path.isEmpty else { return }
+        path = [.sharedWithMe] + stack.map { .folder(id: $0.id, name: $0.name) }
+    }
+}
+
+enum PickerRoute: Hashable {
+    case folder(id: String, name: String)
+    case sharedWithMe
+}
+
+/// "Benimle paylaşılanlar": düzenleme yetkim olan paylaşılan klasörler (hedef seçmek için içine girilir).
+private struct SharedFolderPickerList: View {
+    let excluding: String?
+    @EnvironmentObject private var session: Session
+    @State private var folders: [Node] = []
+    @State private var loaded = false
+    @State private var error: String?
+
+    var body: some View {
+        Group {
+            if let error {
+                ErrorStateView(message: error) { Task { await load() } }
+            } else if !loaded {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                List {
+                    if folders.isEmpty {
+                        Text("Düzenleyebileceğiniz paylaşılan klasör yok").foregroundStyle(.secondary)
+                    }
+                    ForEach(folders) { f in
+                        NavigationLink(value: PickerRoute.folder(id: f.id, name: f.name)) {
+                            Label(f.name, systemImage: "folder.fill.badge.person.crop")
+                        }
+                    }
                 }
             }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Vazgeç") { dismiss() } }
-            }
         }
+        .navigationTitle("Benimle paylaşılanlar")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { if !loaded { await load() } }
+    }
+
+    private func load() async {
+        guard let client = session.client else { return }
+        do {
+            let list = try await client.nodes("shared-with-me")
+            folders = NodeSorter.sorted(list.filter { $0.isFolder && $0.canEdit && !$0.isTrashed && $0.id != excluding }, by: .default)
+            error = nil
+        } catch is CancellationError {
+            return
+        } catch let e as APIError where e.isMissingEndpoint {
+            folders = [] // eski sunucu: paylaşım yok
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
+        loaded = true
     }
 }
 
@@ -49,12 +126,21 @@ private struct FolderPickerLevel: View {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List {
-                    if folders.isEmpty {
-                        Text("Alt klasör yok").foregroundStyle(.secondary)
+                    if folderId == nil {
+                        Section {
+                            NavigationLink(value: PickerRoute.sharedWithMe) {
+                                Label("Benimle paylaşılanlar", systemImage: "person.2")
+                            }
+                        }
                     }
-                    ForEach(folders) { f in
-                        NavigationLink(value: FolderRoute(id: f.id, name: f.name)) {
-                            Label(f.name, systemImage: "folder.fill")
+                    Section {
+                        if folders.isEmpty {
+                            Text("Alt klasör yok").foregroundStyle(.secondary)
+                        }
+                        ForEach(folders) { f in
+                            NavigationLink(value: PickerRoute.folder(id: f.id, name: f.name)) {
+                                Label(f.name, systemImage: "folder.fill")
+                            }
                         }
                     }
                 }
@@ -82,7 +168,7 @@ private struct FolderPickerLevel: View {
         guard let client = session.client else { return }
         do {
             let l = try await client.list(parent: folderId, order: .default)
-            folders = l.nodes.filter { $0.isFolder && $0.id != excluding }
+            folders = l.nodes.filter { $0.isFolder && $0.canEdit && $0.id != excluding }
             error = nil
         } catch is CancellationError {
             return

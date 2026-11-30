@@ -257,7 +257,7 @@ struct NodeSheetContent: View {
             case let .members(n):
                 MembersView(node: n)
             case let .move(n):
-                FolderPicker(title: "Taşı", actionTitle: "Buraya taşı", excluding: n.id) { dest in actions.move(n, to: dest) }
+                FolderPicker(title: "Taşı", actionTitle: "Buraya taşı", excluding: n.id, source: n) { dest in actions.move(n, to: dest) }
             case let .copy(n):
                 FolderPicker(title: "Kopyala", actionTitle: "Buraya kopyala", excluding: nil) { dest in actions.copy(n, to: dest) }
             case let .details(n):

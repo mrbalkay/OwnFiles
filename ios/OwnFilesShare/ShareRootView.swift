@@ -27,7 +27,11 @@ struct ShareRootView: View {
                     }
                 }
                 .navigationDestination(for: ShareFolderRoute.self) { r in
-                    ShareFolderList(model: model, folderId: r.id, name: r.name) { path = [] }
+                    if r.isSharedWithMe {
+                        ShareSharedList(model: model)
+                    } else {
+                        ShareFolderList(model: model, folderId: r.id, name: r.name) { path = [] }
+                    }
                 }
         }
     }
@@ -128,9 +132,13 @@ struct ShareRootView: View {
 struct ShareFolderRoute: Hashable {
     let id: String?
     let name: String
+    /// "Benimle paylaşılanlar" listesi (klasör değil, giriş noktası).
+    var isSharedWithMe = false
+
+    static let sharedWithMe = ShareFolderRoute(id: nil, name: "Benimle paylaşılanlar", isSharedWithMe: true)
 }
 
-/// Hedef klasör seçimi: kendi dosyalarımın klasör ağacı.
+/// Hedef klasör seçimi: kendi dosyalarımın klasör ağacı; kökte "Benimle paylaşılanlar" girişi.
 struct ShareFolderList: View {
     @ObservedObject var model: ShareModel
     let folderId: String?
@@ -149,6 +157,13 @@ struct ShareFolderList: View {
                     chosen()
                 } label: {
                     Label("Buraya kaydet: \(name)", systemImage: "checkmark.circle")
+                }
+            }
+            if folderId == nil {
+                Section {
+                    NavigationLink(value: ShareFolderRoute.sharedWithMe) {
+                        Label("Benimle paylaşılanlar", systemImage: "person.2")
+                    }
                 }
             }
             Section {
@@ -180,6 +195,52 @@ struct ShareFolderList: View {
             error = nil
         } catch is CancellationError {
             return
+        } catch {
+            self.error = error.localizedDescription
+        }
+        loaded = true
+    }
+}
+
+/// Düzenleme yetkim olan, benimle paylaşılmış klasörler (yükleme yalnız bunlara yapılabilir).
+struct ShareSharedList: View {
+    @ObservedObject var model: ShareModel
+    @State private var folders: [Node] = []
+    @State private var loaded = false
+    @State private var error: String?
+
+    var body: some View {
+        List {
+            if let error {
+                Text(error).foregroundStyle(.red)
+                Button("Yeniden dene") { Task { await load() } }
+            } else if !loaded {
+                ProgressView()
+            } else if folders.isEmpty {
+                Text("Düzenleyebileceğiniz paylaşılan klasör yok").foregroundStyle(.secondary)
+            }
+            ForEach(folders) { f in
+                NavigationLink(value: ShareFolderRoute(id: f.id, name: f.name)) {
+                    Label(f.name, systemImage: "folder.fill.badge.person.crop")
+                }
+            }
+        }
+        .navigationTitle("Benimle paylaşılanlar")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { if !loaded { await load() } }
+    }
+
+    private func load() async {
+        guard let client = model.client else { return }
+        do {
+            let list = try await client.nodes("shared-with-me")
+            folders = NodeSorter.sorted(list.filter { $0.isFolder && $0.canEdit && !$0.isTrashed }, by: .default)
+            error = nil
+        } catch is CancellationError {
+            return
+        } catch let e as APIError where e.isMissingEndpoint {
+            folders = []
+            error = nil
         } catch {
             self.error = error.localizedDescription
         }
