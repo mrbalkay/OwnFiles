@@ -137,7 +137,7 @@ function share_resolve(string $token, ?string $password, bool $passwordOk = fals
     if ($s === null || $s['revoked_at'] !== null || ($s['expires_at'] !== null && $s['expires_at'] < now_utc())) {
         node_not_found();
     }
-    $node = db_row(NODE_SELECT . " WHERE n.id = ? AND n.user_id = ? AND n.trashed_at IS NULL AND EXISTS (SELECT 1 FROM users u WHERE u.id = n.user_id AND u.status = 'active')", [$s['node_id'], $s['user_id']]);
+    $node = db_row(NODE_SELECT . " WHERE n.id = ? AND n.user_id = ? AND n.trashed_at IS NULL AND n.kind <> 'shortcut' AND EXISTS (SELECT 1 FROM users u WHERE u.id = n.user_id AND u.status = 'active')", [$s['node_id'], $s['user_id']]);
     if ($node === null) {
         node_not_found();
     }
@@ -162,18 +162,25 @@ function share_touch(array $s): void
     db_exec('UPDATE shares SET access_count = access_count + 1, last_access_at = ? WHERE id = ?', [now_utc(), $s['share']['id']]);
 }
 
-/** Paylaşılan düğümün kendisi ya da altındaki (çöpte olmayan) bir düğüm; değilse 404. */
+/** Paylaşılan düğümün kendisi ya da altındaki (çöpte olmayan, kısayol olmayan) bir düğüm; değilse 404. */
 function share_child(array $s, string $nodeId): array
 {
     $u = (int) $s['share']['user_id'];
     if (!is_uuid($nodeId)) {
         node_not_found();
     }
-    $n = db_row(NODE_SELECT . ' WHERE n.id = ? AND n.user_id = ? AND n.trashed_at IS NULL', [$nodeId, $u]);
+    $n = db_row(NODE_SELECT . " WHERE n.id = ? AND n.user_id = ? AND n.trashed_at IS NULL AND n.kind <> 'shortcut'", [$nodeId, $u]);
     if ($n === null || !node_is_within($u, $n['id'], $s['node']['id'])) {
         node_not_found();
     }
     return $n;
+}
+
+/** Bağlantı ziyaretçisine gösterilen alt öğeler: kısayollar hariç (hedefleri paylaşımın dışında olabilir). */
+function share_children(array $s, string $folderId): array
+{
+    $f = share_child($s, $folderId);
+    return array_values(array_filter(node_children((int) $s['share']['user_id'], $f['id']), fn($k) => $k['kind'] !== 'shortcut'));
 }
 
 /** Paylaşımdan zip indirme: IP + paylaşım başına saatte 5 (diski doldurmaya karşı). */

@@ -170,7 +170,7 @@ try {
     }
     $html .= '<h1>' . e($node['name']) . '</h1>';
     if ($node['kind'] === 'folder') {
-        $kids = node_children($owner, $node['id']);
+        $kids = share_children($s, $node['id']);
         $html .= '<div class="mut">' . e(t('share.items', ['n' => (string) count($kids)])) . '</div>';
         if ($dl && $kids) {
             $html .= '<div class="row"><a class="btn" href="' . $q(['n' => $node['id'], 'a' => 'zip']) . '">' . e(t('share.download_all')) . '</a></div>';

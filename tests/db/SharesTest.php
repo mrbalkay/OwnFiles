@@ -76,3 +76,15 @@ dbtest('paylaşım: API uçları', function () {
     call('DELETE', "/v1/shares/$id", $u);
     assert_eq(0, count(call('GET', '/v1/shares', $u)['json']['shares']), 'iptal edilenler listelenmez');
 });
+
+dbtest('paylaşım: bağlantıyla paylaşılan klasördeki kısayollar ziyaretçiye görünmez', function () {
+    $u = mk_user();
+    $a = folder_create($u, null, 'Paylaşılan');
+    $dis = put($u, null, 'gizli.txt', 'gizli')['node'];
+    $sc = shortcut_create($u, $dis['id'], $a['id']);
+    $s = share_resolve(basename(share_create($u, $a['id'], [])['url']), null);
+    assert_eq('404 not_found', api_code(fn() => share_child($s, $sc['id'])));
+    assert_eq([], share_children($s, $a['id']));
+    $t = basename(share_create($u, $sc['id'], [])['url']);
+    assert_eq('404 not_found', api_code(fn() => share_resolve($t, null)), 'kısayolun kendi bağlantısı çözülmez');
+});
