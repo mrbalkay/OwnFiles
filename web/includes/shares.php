@@ -79,16 +79,32 @@ function share_create(int $u, string $nodeId, array $o): array
     return ['share' => share_json(share_row($u, $id)), 'url' => share_base_url() . '/f/' . $token];
 }
 
+/**
+ * Bağlantıyı sahibi her zaman, oluşturan ise yalnız düğümde hâlâ düzenleyen (ya da üstü) rolü varken yönetir;
+ * erişimini kaybeden oluşturan bağlantıyı göremez ve değiştiremez (404).
+ */
+function share_manageable(int $u, array $s): bool
+{
+    if ((int) $s['user_id'] === $u) {
+        return true;
+    }
+    if ((int) $s['created_by'] !== $u) {
+        return false;
+    }
+    $n = db_row('SELECT id, user_id, trashed_at FROM nodes WHERE id = ?', [$s['node_id']]);
+    return $n !== null && $n['trashed_at'] === null && role_rank(node_role($u, $n)) >= role_rank('editor');
+}
+
 function share_row(int $u, int $id): array
 {
     $s = db_row('SELECT * FROM shares WHERE id = ? AND (user_id = ? OR created_by = ?)', [$id, $u, $u]);
-    if ($s === null) {
+    if ($s === null || !share_manageable($u, $s)) {
         node_not_found();
     }
     return $s;
 }
 
-/** Etkin (iptal edilmemiş) paylaşımlar (sahibi ya da oluşturanı olduğum); $nodeId verilirse yalnız o düğümünkiler. */
+/** Etkin (iptal edilmemiş) ve yönetebildiğim paylaşımlar (bkz. share_manageable); $nodeId verilirse yalnız o düğümünkiler. */
 function share_list(int $u, ?string $nodeId): array
 {
     $sql = 'SELECT * FROM shares WHERE (user_id = ? OR created_by = ?) AND revoked_at IS NULL';
@@ -97,7 +113,8 @@ function share_list(int $u, ?string $nodeId): array
         $sql .= ' AND node_id = ?';
         $args[] = $nodeId;
     }
-    return array_map('share_json', db_all($sql . ' ORDER BY created_at DESC', $args));
+    $rows = array_filter(db_all($sql . ' ORDER BY created_at DESC', $args), fn($s) => share_manageable($u, $s));
+    return array_map('share_json', array_values($rows));
 }
 
 function share_update(int $u, int $id, array $o): array

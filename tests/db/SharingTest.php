@@ -125,7 +125,9 @@ dbtest('düzenleyen: paylaşılan ağaçta klasör, yükleme (sahibin kotası), 
     assert_eq([$sub['id']], array_column(call('GET', '/v1/trash', $a)['json']['nodes'], 'id'));
     assert_eq([], call('GET', '/v1/trash', $b)['json']['nodes']);
     assert_eq('404 not_found', api_code(fn() => call('GET', "/v1/nodes/{$sub['id']}", $b)));
-    assert_eq('not_found', call('POST', '/v1/nodes/restore', $b, ['ids' => [$sub['id']]])['json']['failed'][0]['code']);
+    // Çöpe atan düzenleyen geri yükleyebilir (geri al), kalıcı silemez
+    assert_eq('not_found', call('POST', '/v1/nodes/purge', $b, ['ids' => [$sub['id']]])['json']['failed'][0]['code']);
+    assert_eq([$sub['id']], array_column(call('POST', '/v1/nodes/restore', $b, ['ids' => [$sub['id']]])['json']['done'], 'id'));
 });
 
 dbtest('görüntüleyen ve yorumcu yazamaz (403); yabancı 404', function () {

@@ -620,19 +620,47 @@ function trash_root(int $u, string $id): array
     return $node;
 }
 
+/**
+ * Geri yüklenecek çöp kökü: sahip her zaman; sahip olmayan yalnız düğümü kendisi çöpe attıysa ve
+ * (üst klasörler üzerinden) hâlâ düzenleyen rolü varsa. Diğer durumlar 404.
+ */
+function trash_root_restorable(int $u, string $id): array
+{
+    if (!is_uuid($id)) {
+        node_not_found();
+    }
+    $row = db_row(NODE_SELECT . ' WHERE n.id = ?', [$id]);
+    if ($row === null || (int) $row['user_id'] === $u) {
+        return trash_root($u, $id);
+    }
+    $role = node_role($u, $row);
+    if ($role === null || $row['trashed_at'] === null || !(int) $row['trashed_root'] || role_rank($role) < role_rank('editor')) {
+        node_not_found();
+    }
+    $by = db_val("SELECT user_id FROM node_activity WHERE node_id = ? AND action = 'trash' ORDER BY id DESC LIMIT 1", [$id]);
+    if ($by === null || (int) $by !== $u) {
+        node_not_found();
+    }
+    return node_annotate($u, $row, $role);
+}
+
+/** Çöpten geri yükler (sahip ya da çöpe atan düzenleyen); düğüm sahibinin ağacında eski yerine döner. */
 function node_restore(int $u, string $id): array
 {
     return of_tx(function () use ($u, $id) {
-        tree_lock($u);
-        $node = trash_root($u, $id);
-        $parent = $node['parent_id'] !== null ? db_row('SELECT id, trashed_at FROM nodes WHERE id = ? AND user_id = ?', [$node['parent_id'], $u]) : null;
+        $o = tree_lock_node($u, $id);
+        $node = trash_root_restorable($u, $id);
+        $parent = $node['parent_id'] !== null ? db_row('SELECT id, trashed_at FROM nodes WHERE id = ? AND user_id = ?', [$node['parent_id'], $o]) : null;
         $target = ($parent !== null && $parent['trashed_at'] === null) ? $parent['id'] : null;
-        $name = name_taken($u, $target, $node['name']) ? name_free_variant($u, $target, $node['name'], t('files.restored_suffix')) : $node['name'];
-        $kids = node_descendants($u, $id, $node['trashed_at']);
-        foreach (array_chunk($kids, 500) as $chunk) {
-            db_exec('UPDATE nodes SET trashed_at = NULL WHERE user_id = ? AND id IN (' . db_in($chunk) . ')', array_merge([$u], $chunk));
+        if ($o !== $u && $target === null && $node['parent_id'] !== null) {
+            node_not_found(); // üst klasör de çöpteyse yalnız sahip geri yükler (sahibin köküne düşerdi)
         }
-        $r = node_update($u, $node, ['trashed_at' => null, 'trashed_root' => 0, 'parent_id' => $target, 'name' => $name, 'name_key' => name_key($name)], 'restore');
+        $name = name_taken($o, $target, $node['name']) ? name_free_variant($o, $target, $node['name'], t('files.restored_suffix')) : $node['name'];
+        $kids = node_descendants($o, $id, $node['trashed_at']);
+        foreach (array_chunk($kids, 500) as $chunk) {
+            db_exec('UPDATE nodes SET trashed_at = NULL WHERE user_id = ? AND id IN (' . db_in($chunk) . ')', array_merge([$o], $chunk));
+        }
+        $r = node_update($o, $node, ['trashed_at' => null, 'trashed_root' => 0, 'parent_id' => $target, 'name' => $name, 'name_key' => name_key($name)], 'restore');
         activity_log($id, $u, 'restore');
         return $r;
     });
