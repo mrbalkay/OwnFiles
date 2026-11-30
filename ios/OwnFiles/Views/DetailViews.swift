@@ -163,8 +163,8 @@ struct DetailsView: View {
                     Section("Etkinlik") {
                         ForEach(Array(activity.enumerated()), id: \.offset) { _, a in
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("\(a.user?.name ?? "Sistem") · \(Self.actionTitle(a.action))")
-                                if let d = a.detail, !d.isEmpty { Text(d).font(.caption).foregroundStyle(.secondary) }
+                                Text("\(a.user?.name ?? "Sistem") · \(Self.actionTitle(a.action, detail: a.detail))")
+                                if let d = Self.detailText(a) { Text(d).font(.caption).foregroundStyle(.secondary) }
                                 Text(DateText.long(iso: a.at)).font(.caption2).foregroundStyle(.secondary)
                             }
                         }
@@ -185,22 +185,43 @@ struct DetailsView: View {
         }
     }
 
-    static func actionTitle(_ action: String) -> String {
+    /// Etkinlik eylemleri (sözleşme §4.2). Bilinmeyen eylem olduğu gibi gösterilir.
+    static func actionTitle(_ action: String, detail: String? = nil) -> String {
         switch action {
         case "create": return "oluşturdu"
-        case "upload": return "yükledi"
-        case "update", "version": return "yeni sürüm yükledi"
+        case "upload": return detail == "restore" ? "eski bir sürümü geri yükledi" : "yeni sürüm yükledi"
+        case "edit": return "düzenledi"
         case "rename": return "yeniden adlandırdı"
         case "move": return "taşıdı"
         case "copy": return "kopyaladı"
         case "trash": return "çöpe attı"
         case "restore": return "geri yükledi"
-        case "share", "member_add": return "paylaştı"
-        case "unshare", "member_remove": return "paylaşımı kaldırdı"
+        case "shortcut": return "kısayol oluşturdu"
+        case "share": return "bağlantıyla paylaştı"
+        case "member_add": return "kişiyle paylaştı"
+        case "member_update": return "erişimi değiştirdi"
+        case "member_remove": return "paylaşımı kaldırdı"
         case "comment": return "yorum yaptı"
-        case "describe", "description": return "açıklamayı değiştirdi"
         default: return action
         }
+    }
+
+    /// Ayrıntı satırı; "upload/restore" ve "share/link" gibi yalnız eylemi niteleyenler ayrıca gösterilmez.
+    static func detailText(_ a: ActivityItem) -> String? {
+        guard let d = a.detail, !d.isEmpty else { return nil }
+        if (a.action == "upload" && d == "restore") || (a.action == "share" && d == "link") { return nil }
+        if a.action == "edit" {
+            let names = d.split(separator: ",").map { f -> String in
+                switch f.trimmingCharacters(in: .whitespaces) {
+                case "color": return "renk"
+                case "description": return "açıklama"
+                case "content": return "içerik"
+                default: return String(f)
+                }
+            }
+            return names.joined(separator: ", ")
+        }
+        return d
     }
 
     private func load() async {
@@ -213,7 +234,7 @@ struct DetailsView: View {
             versionCount = v.versions.count
         }
         if let a: ActivityResponse = try? await client.send("GET", "nodes/\(node.id)/activity", query: ["limit": "50"]) {
-            activity = a.activity
+            activity = a.activity.filter { $0.action != "open" } // "open" yalnız Ana sayfa önerileri içindir
         }
     }
 

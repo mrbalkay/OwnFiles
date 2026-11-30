@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 import UIKit
 
-/// Oturum: sunucu adresi (UserDefaults) ve jeton (Keychain).
+/// Oturum: sunucu adresi (UserDefaults, App Group ile ortak) ve jeton (Keychain, App Group erişim grubunda).
 @MainActor
 final class Session: ObservableObject {
     static let shared = Session()
@@ -14,8 +14,15 @@ final class Session: ObservableObject {
     var isLoggedIn: Bool { serverURL != nil && token != nil }
 
     private init() {
-        if let s = UserDefaults.standard.string(forKey: "serverURL"), let u = URL(string: s) { serverURL = u }
-        token = Keychain.get("token")
+        let storedServer = AppGroup.storedServer()
+        let storedToken = Keychain.get("token")
+        // Eski sürümden kalan oturum: jeton ve adres paylaşım uzantısının okuyabileceği yere taşınır.
+        if let storedServer, let storedToken, AppGroup.isAvailable, !Keychain.isShared("token") {
+            Keychain.set(storedToken, for: "token")
+            AppGroup.storeServer(storedServer)
+        }
+        serverURL = storedServer
+        token = storedToken
         if let data = UserDefaults.standard.data(forKey: "user") { user = try? JSONDecoder().decode(ServerUser.self, from: data) }
         _ = NotificationCenter.default.addObserver(forName: .ownFilesUnauthorized, object: nil, queue: .main) { _ in
             Task { @MainActor in Session.shared.dropToken() }
@@ -29,7 +36,7 @@ final class Session: ObservableObject {
 
     /// Nonisolated erişim (arka plan görevleri için): kayıtlı değerlerden istemci üretir.
     nonisolated static func storedClient() -> APIClient? {
-        guard let s = UserDefaults.standard.string(forKey: "serverURL"), let u = URL(string: s), let t = Keychain.get("token") else { return nil }
+        guard let u = AppGroup.storedServer(), let t = Keychain.get("token") else { return nil }
         return APIClient(baseURL: u, token: t)
     }
 
@@ -40,12 +47,13 @@ final class Session: ObservableObject {
         let client = APIClient(baseURL: url, token: nil)
         let body = LoginBody(email: email.trimmingCharacters(in: .whitespaces), password: password, deviceName: UIDevice.current.name, platform: "ios")
         let r: LoginResponse = try await client.send("POST", "auth/login", body: body)
-        UserDefaults.standard.set(url.absoluteString, forKey: "serverURL")
+        AppGroup.storeServer(url)
         Keychain.set(r.token, for: "token")
         UserDefaults.standard.set(try? JSONEncoder().encode(r.user), forKey: "user")
         serverURL = url
         token = r.token
         user = r.user
+        UploadManager.shared.importSharedInbox()
     }
 
     func refreshUser() async {

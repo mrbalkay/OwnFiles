@@ -38,7 +38,7 @@ struct NodeListView<Header: View>: View {
                             }
                         }
                         .swipeActions(edge: .leading) {
-                            if !trashMode && n.isOwner {
+                            if !trashMode {
                                 Button { actions.toggleStar(n) } label: {
                                     Label(n.isStarred ? "Yıldızı kaldır" : "Yıldız ekle", systemImage: n.isStarred ? "star.slash" : "star")
                                 }
@@ -402,7 +402,8 @@ struct HomeView: View {
                 recent = h.recent
                 folders = h.folders
             } catch let e as APIError where e.isMissingEndpoint {
-                recent = Array(try await client.nodes("recent").prefix(30))
+                let r = try await client.nodes("recent")
+                recent = Array(r.prefix(30))
                 folders = []
             }
             error = nil

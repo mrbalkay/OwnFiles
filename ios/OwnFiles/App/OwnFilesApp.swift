@@ -17,6 +17,7 @@ struct OwnFilesApp: App {
         }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active, session.isLoggedIn else { return }
+            uploads.importSharedInbox()
             uploads.resume()
             Task { await offline.refresh() }
         }

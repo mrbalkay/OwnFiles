@@ -203,14 +203,13 @@ struct NodeMenu: View {
                 if node.isFile {
                     Button { actions.send(node) } label: { Label("Gönder…", systemImage: "square.and.arrow.up") }
                 }
-                if node.isOwner {
+                // Bağlantıyı sahip ya da düzenleyen oluşturur; yıldız herkes için kişiseldir (sözleşme §4).
+                if node.canEdit {
                     Button { actions.sheet = .link(node) } label: { Label("Bağlantıyı paylaş", systemImage: "link") }
                 }
                 Button { actions.sheet = .members(node) } label: { Label("Kişilerle paylaş", systemImage: "person.badge.plus") }
-                if node.isOwner {
-                    Button { actions.toggleStar(node) } label: {
-                        Label(node.isStarred ? "Yıldızı kaldır" : "Yıldız ekle", systemImage: node.isStarred ? "star.slash" : "star")
-                    }
+                Button { actions.toggleStar(node) } label: {
+                    Label(node.isStarred ? "Yıldızı kaldır" : "Yıldız ekle", systemImage: node.isStarred ? "star.slash" : "star")
                 }
                 if node.isFile {
                     Button { actions.toggleOffline(node) } label: {

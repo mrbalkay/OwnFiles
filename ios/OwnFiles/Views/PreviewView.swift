@@ -51,7 +51,7 @@ struct PreviewScreen: View {
                         ShareLink(item: localURL) { Image(systemName: "square.and.arrow.up") }
                     }
                     Menu {
-                        if node.isOwner {
+                        if node.canEdit {
                             Button { sheet = .link(node) } label: { Label("Bağlantıyı paylaş", systemImage: "link") }
                         }
                         Button { sheet = .members(node) } label: { Label("Kişilerle paylaş", systemImage: "person.badge.plus") }

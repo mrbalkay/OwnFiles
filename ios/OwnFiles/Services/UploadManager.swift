@@ -1,5 +1,4 @@
 import Foundation
-import CryptoKit
 import UIKit
 
 /// Yükleme kuyruğu (M6): parçalı (50 MB) ve kaldığı yerden devam eden yükleme, ilerleme.
@@ -188,7 +187,7 @@ final class UploadManager: ObservableObject {
         update(job.id) { $0.state = .uploading }
         var uploadId = job.uploadId
         var received = job.received
-        var chunk = ChunkPlan.defaultChunkSize
+        var chunk = ChunkPlan.effectiveChunk(job.chunkSize)
 
         if let id = uploadId {
             // Kaldığı yerden: sunucudaki bayt sayısını öğren.
@@ -198,11 +197,12 @@ final class UploadManager: ObservableObject {
             } catch let e as APIError where e.status == 404 {
                 uploadId = nil // süresi dolmuş (48 saat): baştan
                 received = 0
+                update(job.id) { $0.uploadId = nil; $0.received = 0 }
             }
         }
 
         if uploadId == nil {
-            let sha = try await Task.detached(priority: .utility) { try Self.sha256(of: file) }.value
+            let sha = try await Task.detached(priority: .utility) { try FileChunks.sha256(of: file) }.value
             let body = UploadStartBody(filename: job.filename, size: job.size, parentId: job.parentId, sha256: sha, onConflict: "keep_both")
             let start: UploadStart = try await client.send("POST", "uploads", body: body)
             if let complete = start.complete {
@@ -213,7 +213,7 @@ final class UploadManager: ObservableObject {
             uploadId = id
             received = start.received ?? 0
             chunk = ChunkPlan.effectiveChunk(start.chunkSize)
-            update(job.id) { $0.uploadId = id; $0.received = received }
+            update(job.id) { $0.uploadId = id; $0.received = received; $0.chunkSize = chunk }
         }
         guard let uploadId else { throw APIError.invalidResponse }
         update(job.id) { $0.received = received }
@@ -221,7 +221,7 @@ final class UploadManager: ObservableObject {
         while let range = ChunkPlan.next(size: job.size, received: received, chunk: chunk) {
             try Task.checkCancellation()
             let part = chunksDir.appendingPathComponent("\(job.id).part")
-            try Self.writeChunk(from: file, range: range, to: part)
+            try FileChunks.writeChunk(from: file, range: range, to: part)
             defer { try? FileManager.default.removeItem(at: part) }
             var req = client.authorized(client.url("uploads/\(uploadId)", query: ChunkPlan.query(for: range, size: job.size)), method: "PUT")
             req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
@@ -281,25 +281,18 @@ final class UploadManager: ObservableObject {
         if let data = try? JSONEncoder().encode(jobs) { try? data.write(to: jobsURL, options: .atomic) }
     }
 
-    // MARK: Dosya yardımcıları
+    // MARK: Paylaşım uzantısından gelenler
 
-    nonisolated static func sha256(of url: URL) throws -> String {
-        let handle = try FileHandle(forReadingFrom: url)
-        defer { try? handle.close() }
-        var hasher = SHA256()
-        while true {
-            let chunk = try handle.read(upToCount: 4 * 1024 * 1024) ?? Data()
-            if chunk.isEmpty { break }
-            hasher.update(data: chunk)
+    /// Paylaşım uzantısının yükleyemeyip devrettiği dosyaları kuyruğa alır (uygulama etkinleşince).
+    func importSharedInbox() {
+        guard Session.shared.isLoggedIn, let inbox = AppGroup.inbox else { return }
+        for entry in inbox.pending() {
+            do {
+                try enqueue(file: inbox.fileURL(entry), filename: entry.filename, parentId: entry.parentId, move: true)
+            } catch {
+                lastError = "\(entry.filename) paylaşımdan alınamadı: \(error.localizedDescription)"
+            }
+            inbox.remove(entry)
         }
-        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
-    }
-
-    nonisolated static func writeChunk(from file: URL, range: Range<Int64>, to dest: URL) throws {
-        let handle = try FileHandle(forReadingFrom: file)
-        defer { try? handle.close() }
-        try handle.seek(toOffset: UInt64(range.lowerBound))
-        let data = try handle.read(upToCount: Int(range.upperBound - range.lowerBound)) ?? Data()
-        try data.write(to: dest, options: .atomic)
     }
 }
