@@ -9,6 +9,7 @@ import { enqueue, collectDropped, setUploadDoneHandler } from './upload.js';
 import { openViewer } from './preview.js';
 import { tabbedPanel } from './panel.js';
 import { renderEditor, leaveEditor, editorHash } from './editor.js';
+import { appsMenu, pairDialog } from './integrate.js';
 
 const $ = (id) => document.getElementById(id);
 const view = $('view');
@@ -28,10 +29,12 @@ function parseRoute() {
   const [pathPart, query = ''] = raw.split('?');
   const [name, ...rest] = pathPart.split('/').map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
   if (SIMPLE.includes(name)) return { name };
+  // Uygulamalar arası: #/day/YYYY-MM-DD = o yerel günde oluşturulan ya da değiştirilen dosyalar (docs/INTEGRATION.md).
+  if (name === 'day' && /^\d{4}-\d{2}-\d{2}$/.test(rest[0] || '')) return { name: 'search', f: { day: rest[0] } };
   if (name === 'search') {
     const p = new URLSearchParams(query);
     const f = {};
-    for (const k of ['q', 'type', 'modified', 'after', 'before', 'owner', 'starred', 'in', 'in_name']) if (p.get(k)) f[k] = p.get(k);
+    for (const k of ['q', 'type', 'modified', 'after', 'before', 'day', 'owner', 'starred', 'in', 'in_name']) if (p.get(k)) f[k] = p.get(k);
     if (rest.length && !f.q) f.q = rest.join('/'); // eski biçim: #/search/<q>
     return { name, f };
   }
@@ -92,9 +95,16 @@ async function load() {
   try {
     if (r.name === 'files') {
       const [res, fn] = await Promise.all([
-        get('nodes' + qs({ parent: r.id || 'root', sort: S.sort, dir: S.dir })),
+        get('nodes' + qs({ parent: r.id || 'root', sort: S.sort, dir: S.dir })).catch((e) => e),
         r.id ? get('nodes/' + r.id).then((x) => x.node) : null,
       ]);
+      // Uygulamalar arası #/files/<dosya> bağlantısı: dosyanın klasörünü aç, dosyayı seç ve önizle.
+      if (fn && fn.kind === 'file') {
+        S.openAfter = fn;
+        location.replace(fn.parent_id ? '#/files/' + fn.parent_id : (fn.access === 'owner' ? '#/files' : '#/shared'));
+        return;
+      }
+      if (res instanceof Error) throw res;
       S.nodes = res.nodes;
       S.folder = res.folder;
       S.folderNode = fn;
@@ -118,13 +128,24 @@ async function load() {
       S.nodes = (await get(r.name)).nodes;
     }
   } catch (e) {
-    if (e.status === 404 && r.name === 'files') { toast(t('error_not_found')); location.hash = '#/files'; return; }
+    if (e.status === 404 && r.name === 'files') {
+      // Paylaşılan tek dosyanın klasörüne erişim yoksa dosya "Benimle paylaşılanlar" üzerinde açılır.
+      if (S.openAfter) { location.replace('#/shared'); return; }
+      toast(t('error_not_found')); location.hash = '#/files'; return;
+    }
     toast(errMsg(e));
     S.nodes = [];
   }
   renderNav();
   render();
   usage();
+  if (S.openAfter) {
+    const want = S.openAfter;
+    S.openAfter = null;
+    const n = S.nodes.find((x) => x.id === want.id);
+    if (n) { S.sel = new Set([n.id]); S.last = n.id; updateSel(); }
+    openNode(n || want, n ? S.nodes.filter((x) => x.kind === 'file') : [want]);
+  }
 }
 
 async function usage() {
@@ -362,8 +383,9 @@ function renderChips() {
     { icon: 'people', label: t('fo_others'), fn: () => setFilter({ owner: 'others' }) }]));
   const starChip = chip(t('starred'), f.starred === '1', () => setFilter({ starred: f.starred === '1' ? null : '1' }), () => setFilter({ starred: null }));
   const parts = [typeChip, modChip, ownChip, starChip];
+  if (f.day) parts.push(chip(t('filter_day', { day: new Date(f.day + 'T12:00:00').toLocaleDateString(OF.locale, { dateStyle: 'long' }) }), true, () => {}, () => setFilter({ day: null })));
   if (f.in) parts.push(chip(t('filter_in', { name: f.in_name || '…' }), true, () => {}, () => setFilter({ in: null, in_name: null })));
-  if (Object.keys(f).some((k) => k !== 'q')) parts.push(el('button', { type: 'button', class: 'linklike chips-clear', onclick: () => setFilter({ type: null, modified: null, after: null, before: null, owner: null, starred: null, in: null, in_name: null }) }, t('filters_clear')));
+  if (Object.keys(f).some((k) => k !== 'q')) parts.push(el('button', { type: 'button', class: 'linklike chips-clear', onclick: () => setFilter({ type: null, modified: null, after: null, before: null, day: null, owner: null, starred: null, in: null, in_name: null }) }, t('filters_clear')));
   return el('div', { class: 'chips', role: 'toolbar', 'aria-label': t('filters') }, ...parts);
 }
 
@@ -881,6 +903,9 @@ document.body.append(el('button', { type: 'button', class: 'fab', 'aria-label': 
 $('viewToggle').addEventListener('click', () => { S.mode = S.mode === 'grid' ? 'list' : 'grid'; store('mode', S.mode); render(); });
 $('infoBtn').innerHTML = ICONS.info;
 $('infoBtn').addEventListener('click', toggleDetails);
+$('appsBtn').innerHTML = ICONS.apps;
+$('appsBtn').addEventListener('click', (e) => appsMenu(e.currentTarget));
+$('pairBtn').addEventListener('click', () => pairDialog());
 $('helpBtn').innerHTML = ICONS.keyboard;
 $('helpBtn').addEventListener('click', () => helpDialog());
 $('menuBtn').addEventListener('click', () => { document.getElementById('app').classList.add('menu-open'); $('scrim').hidden = false; });

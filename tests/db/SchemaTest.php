@@ -22,7 +22,7 @@ dbtest('şema: aynı klasörde çöpte olmayan iki düğüm aynı ad anahtarın�
 });
 
 dbtest('şema 2: Drive tabloları ve sütunları kurulu', function () {
-    assert_eq(2, SCHEMA_VERSION);
+    assert_true(SCHEMA_VERSION >= 2);
     $tables = db()->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN);
     foreach (['node_members', 'node_comments', 'node_activity', 'node_stars'] as $t) {
         assert_true(in_array($t, $tables, true), "tablo yok: $t");
@@ -39,9 +39,9 @@ dbtest('şema 2: Drive tabloları ve sütunları kurulu', function () {
 dbtest('şema 2: 002 migrasyonu güncel şemada tekrar çalıştırılabilir', function () {
     site_setting_set('schema_version', '1');
     site_setting_cache_clear();
-    assert_eq(2, migrations_run());
+    assert_eq(SCHEMA_VERSION, migrations_run());
     site_setting_cache_clear();
-    assert_eq('2', site_setting('schema_version'));
+    assert_eq((string) SCHEMA_VERSION, site_setting('schema_version'));
 });
 
 dbtest('şema 2: migrasyon etkinlik geçmişini değişiklik akışından doldurur', function () {

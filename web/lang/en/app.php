@@ -22,7 +22,7 @@ return [
     'uploads_title' => 'Uploads', 'uploads_done' => '{n} file(s) uploaded',
     'conflict_title' => '“{name}” already exists in this folder', 'conflict_version' => 'Save as new version', 'conflict_keep' => 'Keep both',
     'conflict_skip' => 'Skip', 'apply_all' => 'Apply to the rest',
-    'preview_pending' => 'Preparing preview…', 'no_preview' => 'No preview for this file.', 'text_truncated' => 'Showing the first 1 MB.',
+    'preview_pending' => 'Preparing preview…', 'video_preparing' => 'Preparing the video for the browser…', 'video_unplayable' => 'This video can\'t be played in the browser.', 'no_preview' => 'No preview for this file.', 'text_truncated' => 'Showing the first 1 MB.',
     'share_title' => 'Share “{name}”', 'share_expiry' => 'Expires', 'share_never' => 'Never', 'share_days' => '{n} days', 'share_password' => 'Password (optional)',
     'share_allow_download' => 'Allow download', 'share_create' => 'Create link', 'share_link' => 'Link', 'share_copy' => 'Copy',
     'share_copied' => 'Link copied', 'share_once' => 'This link is shown only now; copy and keep it.', 'share_existing' => 'Active links',
@@ -84,4 +84,9 @@ return [
     'kb_navigate' => 'Move between items', 'kb_open' => 'Open', 'kb_details' => 'Toggle details panel', 'kb_clear' => 'Clear selection',
     'kb_help' => 'Show this list', 'error_forbidden' => 'You do not have permission for this.', 'error_not_found' => 'Item not found or you have no access.', 'error_user_not_found' => 'No user is registered with this email address.',
     'error_not_text' => 'This file cannot be edited as a text document (only .txt and .md up to 5 MB).',
+    'apps' => 'Apps', 'apps_current' => 'You are here', 'app_open_calendar' => 'Open in calendar', 'app_day_photos' => 'Photos from that day',
+    'filter_day' => 'Day {day}', 'pair_link' => 'Connect mobile app', 'pair_title' => 'Connect mobile app',
+    'pair_help' => 'This QR code is valid for 5 minutes and can be used once. It signs your iPhone in without typing your password.',
+    'pair_step1' => 'On iPhone, open OwnFiles → tap "Scan QR code" on the sign-in screen and scan the code.', 'pair_step2' => 'Or scan it with the iPhone Camera app; OwnFiles opens and signs in.',
+    'pair_left' => 'Time left: {time}', 'pair_expired' => 'The code has expired. Press "New code".', 'pair_new' => 'New code', 'pair_qr_label' => 'OwnFiles pairing QR code',
 ];

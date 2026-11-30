@@ -209,3 +209,30 @@ CREATE TABLE IF NOT EXISTS audit_log (
   created_at DATETIME NOT NULL,
   KEY ix_audit_created (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- QR ile mobil uygulama eşleştirme: kod düz saklanmaz (sha256), 5 dk geçerli, tek kullanımlık.
+CREATE TABLE IF NOT EXISTS pair_codes (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  user_id INT UNSIGNED NOT NULL,
+  code_hash CHAR(64) CHARACTER SET ascii NOT NULL,
+  created_at DATETIME NOT NULL,
+  expires_at DATETIME NOT NULL,
+  used_at DATETIME NULL,
+  device_name VARCHAR(120) NULL,
+  UNIQUE KEY uq_pair_codes_hash (code_hash),
+  KEY ix_pair_codes_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Video yoklaması (içeriğe bağlı; ffprobe sonucu). Oynatılamayanlar için derived/video/aa/<sha256>.mp4 web kopyası üretilir.
+CREATE TABLE IF NOT EXISTS video_probes (
+  sha256 CHAR(64) CHARACTER SET ascii NOT NULL PRIMARY KEY,
+  container VARCHAR(16) CHARACTER SET ascii NOT NULL,
+  vcodec VARCHAR(32) CHARACTER SET ascii NOT NULL,
+  acodec VARCHAR(32) CHARACTER SET ascii NULL,
+  pix_fmt VARCHAR(32) CHARACTER SET ascii NULL,
+  width INT UNSIGNED NULL,
+  height INT UNSIGNED NULL,
+  duration DOUBLE NULL,
+  playable TINYINT(1) NOT NULL,
+  probed_at DATETIME NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

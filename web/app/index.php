@@ -14,6 +14,7 @@ $boot = [
     't' => t_group('app'),
     'version' => OF_VERSION,
     'chunk' => UPLOAD_CHUNK_SIZE,
+    'apps' => apps_list(),
 ];
 $nonce = csp_nonce();
 $initial = mb_strtoupper(mb_substr((string) $user['name'], 0, 1));
@@ -39,6 +40,7 @@ $initial = mb_strtoupper(mb_substr((string) $user['name'], 0, 1));
       <div class="me-name"><span class="me-avatar" aria-hidden="true"><?= e($initial) ?></span><span><?= e($user['name']) ?></span></div>
       <div class="me-bar" id="usageBar" aria-hidden="true"><i></i></div>
       <a class="me-usage" id="usage" href="#/storage"></a>
+      <button type="button" class="linklike me-pair" id="pairBtn"><?= e(t('app.pair_link')) ?></button>
       <div class="me-links">
         <?php if ((int) $user['is_admin']): ?><a href="/admin/"><?= e(t('app.admin')) ?></a><?php endif; ?>
         <form method="post" action="/logout.php"><?= csrf_field() ?><button type="submit" class="linklike"><?= e(t('auth.logout')) ?></button></form>
@@ -57,6 +59,7 @@ $initial = mb_strtoupper(mb_substr((string) $user['name'], 0, 1));
       </form>
       <button class="icon-btn" id="viewToggle" type="button" aria-label="<?= e(t('app.toggle_view')) ?>" title="<?= e(t('app.toggle_view')) ?>"></button>
       <button class="icon-btn" id="infoBtn" type="button" aria-label="<?= e(t('app.details_show')) ?>" title="<?= e(t('app.details_show')) ?>" aria-pressed="false"></button>
+      <button class="icon-btn" id="appsBtn" type="button" aria-label="<?= e(t('app.apps')) ?>" title="<?= e(t('app.apps')) ?>" aria-haspopup="menu"></button>
       <button class="icon-btn help-btn" id="helpBtn" type="button" aria-label="<?= e(t('app.kb_title')) ?>" title="<?= e(t('app.kb_title')) ?> (?)"></button>
     </header>
     <div class="selbar" id="selbar" hidden></div>

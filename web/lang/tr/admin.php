@@ -70,7 +70,12 @@ return array (
   'bk_last_success' => 'Son başarılı yedek',
   'bk_manage' => 'Yedek ayarları ve “Şimdi yedekle” OwnMemories yönetim panelindedir.',
   'integrity_blob' => 'Sorunlu içerik (sha256)',
-  'rerender_help' => 'Küçük resmi olmayan dosyalar için önizleme işi koyar.',
+  'rerender_help' => 'Küçük resmi olmayan dosyalar için önizleme işi, tarayıcının oynatamadığı videolar için web kopyası (dönüştürme) işi koyar.',
   'office' => 'Office önizlemesi',
   'tool_optional' => 'isteğe bağlı',
+  'apps' => 'Uygulamalar',
+  'apps_help' => 'Uygulama geçiş menüsü ve uygulamalar arası bağlantılar (ör. "Takvimde aç") bu web adreslerini kullanır. Boş bırakılan alan varsayılana döner.',
+  'apps_url' => 'Web adresi',
+  'apps_default' => 'Varsayılan: {url}',
+  'apps_invalid_url' => '{app} için geçerli bir http(s) adresi girin.',
 );

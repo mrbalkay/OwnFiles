@@ -2,6 +2,7 @@ import SwiftUI
 
 struct RootView: View {
     @EnvironmentObject private var session: Session
+    @EnvironmentObject private var links: LinkRouter
 
     var body: some View {
         Group {
@@ -12,6 +13,8 @@ struct RootView: View {
             }
         }
         .task { if session.isLoggedIn { await session.refreshUser() } }
+        .sheet(item: $links.presented) { c in LinkedContentView(content: c).appEnvironment() }
+        .errorAlert($links.message)
     }
 }
 

@@ -20,7 +20,7 @@ $tools = tools_detect();
 $ig = json_decode((string) site_setting('integrity.last', ''), true) ?: null;
 admin_head(t('admin.system'));
 $rows = [
-    ['vipsthumbnail', $tools['vipsthumbnail'] ?? null, ''], ['ffmpeg', $tools['ffmpeg'] ?? null, ''], ['pdftoppm', $tools['pdftoppm'] ?? null, ''],
+    ['vipsthumbnail', $tools['vipsthumbnail'] ?? null, ''], ['ffmpeg', $tools['ffmpeg'] ?? null, ''], ['ffprobe', $tools['ffprobe'] ?? null, ''], ['pdftoppm', $tools['pdftoppm'] ?? null, ''],
     ['soffice', $tools['soffice'] ?? null, t('admin.office') . ' (' . t('admin.tool_optional') . ')'], ['unshare', $tools['unshare'] ?? null, ''],
 ];
 ?>

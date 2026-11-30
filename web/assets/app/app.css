@@ -376,3 +376,26 @@ kbd { display: inline-block; min-width: 24px; text-align: center; padding: 2px 7
 }
 @media print { .sidebar, .topbar, .selbar, .details, .fab { display: none !important; } }
 @media (max-width: 860px) { .list.with-owner .row { grid-template-columns: 36px minmax(0, 1fr) 40px; } .row .nm .nm-text { flex: 1 1 0; } }
+
+/* Uygulamalar arası geçiş ve QR ile eşleştirme (docs/INTEGRATION.md) */
+.apps-menu { min-width: 240px; padding: 8px; }
+.apps-title { font-size: 12px; font-weight: 600; color: var(--mut); padding: 4px 10px 8px; text-transform: uppercase; letter-spacing: .04em; }
+.apps-item { display: flex; align-items: center; gap: 12px; padding: 9px 10px; border-radius: 10px; color: inherit; text-decoration: none; }
+.apps-item:hover, .apps-item:focus-visible { background: var(--hover); outline: none; }
+.apps-item.current { background: var(--hover); font-weight: 600; }
+.apps-ico { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; color: #fff; flex: none; }
+.apps-ico svg { width: 18px; height: 18px; }
+.apps-ownfiles { background: #4986e7; } .apps-ownmemories { background: #e8710a; } .apps-owncalendar { background: #16a765; }
+.apps-cur { margin-left: auto; font-size: 12px; color: var(--mut); font-weight: 400; }
+.app-links { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 4px; }
+.app-links .btn { display: inline-flex; align-items: center; gap: 8px; text-decoration: none; }
+.app-links .btn svg { width: 18px; height: 18px; }
+.pair { text-align: center; }
+.pair p { margin: 8px 0; }
+.pair-qr { width: min(260px, 70vw); aspect-ratio: 1; margin: 12px auto 4px; display: grid; place-items: center; border-radius: 12px; overflow: hidden; background: #fff; }
+.pair-qr > div, .pair-qr svg { width: 100%; height: 100%; display: block; }
+.pair-qr svg, .pair-qr svg * { stroke: none; }
+.pair-qr.expired { opacity: .2; }
+.pair-steps { text-align: left; margin: 8px 0 0; padding-left: 20px; }
+.pair-steps li { margin: 4px 0; }
+.me-pair { display: block; margin: 0 0 6px; text-align: left; }

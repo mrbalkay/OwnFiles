@@ -87,7 +87,7 @@ function admin_retry_failed(): int
     return db_exec("UPDATE jobs SET status = 'queued', attempts = 0, run_after = ?, locked_by = NULL, last_error = NULL, updated_at = ? WHERE status = 'failed'", [now_utc(), now_utc()]);
 }
 
-/** Önizlemesi olmayan tüm güncel içerikler için önizleme işi koyar. */
+/** Önizlemesi olmayan tüm güncel içerikler için önizleme işi, web kopyası gereken videolar için dönüştürme işi koyar. */
 function admin_rerender_all(): int
 {
     $n = 0;
@@ -98,5 +98,5 @@ function admin_rerender_all(): int
             $n += (int) db_val('SELECT COUNT(*) FROM jobs') - $before;
         }
     }
-    return $n;
+    return $n + videos_queue_missing()['queued'];
 }

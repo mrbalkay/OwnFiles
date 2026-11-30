@@ -11,7 +11,7 @@ OwnCalendar ve OwnMemories'in kardeş uygulamasıdır.
 | `web/` | Document root: kurulum (`setup.php`), web uygulaması (`/app/`), yönetim (`/admin/`), REST API (`/api/v1/`), paylaşım (`/f/`) |
 | `bin/` | `worker.php` (iş kuyruğu), `cron.php`, `export.php` (klasör yapısıyla dışa aktarma) |
 | `server/` | Ubuntu kurulum betiği, Apache ve systemd birimleri, Tailscale paylaşım kurulumu |
-| `docs/` | `ARCHITECTURE.md` (sözleşme), `INSTALL.md` (kurulum), tasarım ve planlar |
+| `docs/` | `ARCHITECTURE.md` (sözleşme), `INTEGRATION.md` (uygulamalar arası bağlantı, QR ile eşleştirme), `INSTALL.md` (kurulum), tasarım ve planlar |
 | `tests/` | `php tests/run.php` |
 
 Yerel geliştirme: `php -S 127.0.0.1:8080 -t web web/router-dev.php`

@@ -1,6 +1,6 @@
 <?php
 /**
- * OwnFiles — dış araç tespiti (vips, ffmpeg, pdftoppm, soffice) ve kabuksuz çalıştırma.
+ * OwnFiles — dış araç tespiti (vips, ffmpeg/ffprobe, pdftoppm, soffice, nice) ve kabuksuz çalıştırma.
  * Paylaşımlı hostingde araçlar olmayabilir; çağıranlar PHP eklentilerine geri düşer.
  */
 declare(strict_types=1);
@@ -33,7 +33,7 @@ function tool_find(string $name): ?string
 
 /**
  * Kullanılabilir araçlar. Sonuç site_settings.tools_json'a önbelleklenir ($fresh ile yenilenir).
- * @return array{ffmpeg:?string,vipsthumbnail:?string,pdftoppm:?string,soffice:?string,unshare:?string,gd:bool,gd_webp:bool,zip:bool,exec:bool}
+ * @return array{ffmpeg:?string,ffprobe:?string,nice:?string,vipsthumbnail:?string,pdftoppm:?string,soffice:?string,unshare:?string,gd:bool,gd_webp:bool,zip:bool,exec:bool}
  */
 function tools_detect(bool $fresh = false): array
 {
@@ -41,14 +41,17 @@ function tools_detect(bool $fresh = false): array
     if (!$fresh && $cache === null && !defined('OF_TESTING')) {
         $json = site_setting('tools_json');
         $decoded = is_string($json) ? json_decode($json, true) : null;
-        if (is_array($decoded)) {
+        // Eski sürümün önbelleğinde yeni araçlar (ffprobe, nice) yoksa yeniden tespit edilir.
+        if (is_array($decoded) && array_key_exists('ffprobe', $decoded)) {
             $cache = $decoded;
         }
     }
     if ($fresh || $cache === null) {
-                $gd = function_exists('gd_info') ? gd_info() : [];
+        $gd = function_exists('gd_info') ? gd_info() : [];
         $cache = [
             'ffmpeg' => tool_find('ffmpeg'),
+            'ffprobe' => tool_find('ffprobe'),
+            'nice' => tool_find('nice'),
             'vipsthumbnail' => tool_find('vipsthumbnail'),
             'pdftoppm' => tool_find('pdftoppm'),
             'soffice' => tool_find('soffice'),

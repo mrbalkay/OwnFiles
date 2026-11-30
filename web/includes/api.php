@@ -79,6 +79,8 @@ function api_routes(?array $user, array $body, array $query, $stream): array
     $routes = [
         ['GET', '#^/v1/ping$#', fn() => api_ok(['ok' => true, 'version' => OF_VERSION, 'schema' => SCHEMA_VERSION])],
         ['POST', '#^/v1/auth/login$#', fn() => api_login($body)],
+        ['POST', '#^/v1/auth/pair-codes$#', fn() => api_pair_code_create($user)],
+        ['POST', '#^/v1/auth/pair$#', fn() => api_pair($body)],
         ['POST', '#^/v1/auth/logout$#', fn() => api_logout(api_need_user($user))],
         ['GET', '#^/v1/me$#', fn() => api_ok(['user' => user_public(api_need_user($user))])],
         // Klasör ağacı
@@ -91,6 +93,7 @@ function api_routes(?array $user, array $body, array $query, $stream): array
         ['GET', "#^/v1/nodes/$uuid/content$#", fn($m) => api_node_content(api_need_user($user), $m[1], null, api_bool($query['inline'] ?? null))],
         ['GET', "#^/v1/nodes/$uuid/thumb$#", fn($m) => api_node_thumb(api_need_user($user), $m[1])],
         ['GET', "#^/v1/nodes/$uuid/pdf$#", fn($m) => api_node_pdf(api_need_user($user), $m[1])],
+        ['GET', "#^/v1/nodes/$uuid/video$#", fn($m) => api_node_video(api_need_user($user), $m[1])],
         ['GET', "#^/v1/nodes/$uuid/versions$#", fn($m) => api_ok(['versions' => file_versions(api_uid($user), $m[1])])],
         ['POST', "#^/v1/nodes/$uuid/versions/(\d+)/restore$#", fn($m) => api_ok(['node' => version_restore(api_uid($user), $m[1], (int) $m[2])])],
         ['GET', "#^/v1/nodes/$uuid/versions/(\d+)/content$#", fn($m) => api_node_content(api_need_user($user), $m[1], (int) $m[2], false)],
