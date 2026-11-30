@@ -46,7 +46,7 @@ struct FolderPicker: View {
         guard let env = try? await client.node(source.id) else { return }
         let stack = FolderPickerStart.stack(for: source, path: env.path ?? [])
         guard !stack.isEmpty, path.isEmpty else { return }
-        path = [.sharedWithMe] + stack.map { .folder(id: $0.id, name: $0.name) }
+        path = [PickerRoute.sharedWithMe] + stack.map { PickerRoute.folder(id: $0.id, name: $0.name) }
     }
 }
 

@@ -114,8 +114,12 @@ private struct SearchHost: ViewModifier {
                         .background(Color(.systemBackground))
                 }
             }
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic),
-                        prompt: folder.map { "\($0.name) içinde ara" } ?? "OwnFiles'da ara")
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: prompt)
+    }
+
+    private var prompt: String {
+        if let folder { return "\(folder.name) içinde ara" }
+        return "OwnFiles'da ara"
     }
 }
 
