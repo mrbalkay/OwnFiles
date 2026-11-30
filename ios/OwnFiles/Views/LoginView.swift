@@ -3,7 +3,7 @@ import SwiftUI
 /// Giriş (M1): sunucu adresi, e-posta, parola → auth/login (platform "ios").
 struct LoginView: View {
     @EnvironmentObject private var session: Session
-    @AppStorage("lastServer") private var server = ServerAddress.defaultURL
+    @AppStorage("lastServer") private var server = ""
     @AppStorage("lastEmail") private var email = ""
     @State private var password = ""
     @State private var busy = false
@@ -24,7 +24,7 @@ struct LoginView: View {
                     .listRowBackground(Color.clear)
                 }
                 Section {
-                    TextField(ServerAddress.defaultURL, text: $server)
+                    TextField(ServerAddress.placeholder, text: $server)
                         .textContentType(.URL).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                 } header: {
                     Text("Sunucu adresi")

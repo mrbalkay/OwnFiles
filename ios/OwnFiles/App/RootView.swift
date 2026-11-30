@@ -74,33 +74,53 @@ struct TabRoot<Content: View>: View {
     @ViewBuilder var content: () -> Content
     @StateObject private var router = TabRouter()
     @StateObject private var actions = NodeActionCenter()
-    @State private var query = ""
     @State private var showAccount = false
 
     var body: some View {
         NavigationStack(path: $router.path) {
-            Group {
-                if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    content()
-                } else {
-                    SearchResultsView(query: query)
+            content()
+                .searchHost(folder: nil)
+                .navigationTitle(title)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { showAccount = true } label: { Image(systemName: "person.crop.circle") }
+                            .accessibilityLabel("Hesap")
+                    }
                 }
-            }
-            .navigationTitle(title)
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "OwnFiles'da ara")
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { showAccount = true } label: { Image(systemName: "person.crop.circle") }
-                        .accessibilityLabel("Hesap")
+                .navigationDestination(for: FolderRoute.self) { r in
+                    FolderView(folderId: r.id, title: r.name)
+                        .searchHost(folder: r)
                 }
-            }
-            .navigationDestination(for: FolderRoute.self) { r in
-                FolderView(folderId: r.id, title: r.name)
-            }
         }
         .environmentObject(router)
         .environmentObject(actions)
         .nodeActionHost(actions, router: router)
         .sheet(isPresented: $showAccount) { AccountView().appEnvironment() }
+    }
+}
+
+/// Her ekranda arama (M2): arama alanı doluyken içeriğin üstünde sonuçlar gösterilir.
+/// Bir klasörün içindeyken sonuçlar varsayılan olarak o klasörle sınırlanır ("in" filtresi).
+private struct SearchHost: ViewModifier {
+    let folder: FolderRoute?
+    @State private var query = ""
+
+    func body(content: Content) -> some View {
+        // Sonuçlar içeriğin üstünde gösterilir; içerik (yüklenmiş liste, kaydırma yeri) korunur.
+        content
+            .overlay {
+                if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    SearchResultsView(query: query, folder: folder)
+                        .background(Color(.systemBackground))
+                }
+            }
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic),
+                        prompt: folder.map { "\($0.name) içinde ara" } ?? "OwnFiles'da ara")
+    }
+}
+
+extension View {
+    func searchHost(folder: FolderRoute?) -> some View {
+        modifier(SearchHost(folder: folder))
     }
 }

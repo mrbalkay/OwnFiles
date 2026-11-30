@@ -2,8 +2,8 @@ import Foundation
 
 /// Sunucu adresi (M1) ve API yolları.
 enum ServerAddress {
-    /// Varsayılan adres: Tailscale serve (https, :8444).
-    static let defaultURL = "https://balkays.taild9431e.ts.net:8444"
+    /// Adres alanındaki örnek (spec M1): Tailscale serve (https, :8444). Gerçek adres kullanıcıya özgüdür.
+    static let placeholder = "https://<makine>.<tailnet>.ts.net:8444"
 
     /// Kullanıcının yazdığını düzeltir: boşluklar ve sondaki "/" atılır, şema yoksa https eklenir.
     static func normalize(_ raw: String) -> URL? {

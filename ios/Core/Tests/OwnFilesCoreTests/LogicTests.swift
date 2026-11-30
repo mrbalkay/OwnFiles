@@ -131,10 +131,10 @@ final class FormattingTests: XCTestCase {
     }
 
     func testServerAddress() {
-        XCTAssertEqual(ServerAddress.normalize(" balkays.taild9431e.ts.net:8444/ ")?.absoluteString, "https://balkays.taild9431e.ts.net:8444")
+        XCTAssertEqual(ServerAddress.normalize(" makine.tailnet.ts.net:8444/ ")?.absoluteString, "https://makine.tailnet.ts.net:8444")
         XCTAssertEqual(ServerAddress.normalize("http://10.0.0.2:8092")?.absoluteString, "http://10.0.0.2:8092")
         XCTAssertNil(ServerAddress.normalize("   "))
-        XCTAssertEqual(ServerAddress.normalize(ServerAddress.defaultURL)?.port, 8444)
+        XCTAssertEqual(ServerAddress.normalize(ServerAddress.placeholder.replacingOccurrences(of: "<", with: "").replacingOccurrences(of: ">", with: ""))?.port, 8444)
         let base = URL(string: "https://h.ts.net:8444")!
         XCTAssertEqual(ServerAddress.apiURL(base: base, path: "nodes", query: ["parent": "root", "dir": "asc"])?.absoluteString,
                        "https://h.ts.net:8444/api/v1/nodes?dir=asc&parent=root")

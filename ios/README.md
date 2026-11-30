@@ -32,7 +32,7 @@ GitHub Actions:
 
 ## İşlevler (spec §3)
 
-- **M1** Giriş: sunucu adresi (varsayılan `https://balkays.taild9431e.ts.net:8444`), e-posta, parola; jeton Keychain'de.
+- **M1** Giriş: sunucu adresi (örnek `https://<makine>.<tailnet>.ts.net:8444`), e-posta, parola; jeton Keychain'de.
 - **M2** Sekmeler: Ana sayfa, Yıldızlı, Paylaşılanlar, Dosyalar; her sekmede arama (tür, tarih, sahip, yıldız filtreleri).
 - **M3** Liste/ızgara, sıralama (ad, değiştirilme, boyut), küçük resimler, aşağı çekip yenileme, ekmek kırıntısı.
 - **M4** QuickLook önizleme (önbelleğe indirip), önceki/sonraki.

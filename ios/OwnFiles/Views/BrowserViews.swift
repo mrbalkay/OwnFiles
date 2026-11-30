@@ -419,8 +419,11 @@ struct HomeView: View {
 /// Arama sonuçları (spec §4 GET search): ad içinde, tür/tarih/sahip/yıldız filtreleri.
 struct SearchResultsView: View {
     let query: String
+    /// Arama bir klasörün içinden başlatıldıysa o klasör ("Konum" filtresi; kapatılabilir).
+    var folder: FolderRoute? = nil
     @EnvironmentObject private var session: Session
     @State private var filter = SearchFilter()
+    @State private var onlyInFolder = true
     @State private var nodes: [Node] = []
     @State private var searching = false
     @State private var error: String?
@@ -449,12 +452,18 @@ struct SearchResultsView: View {
     }
 
     private var taskKey: String {
-        "\(query)|\(filter.type?.rawValue ?? "")|\(filter.modified?.rawValue ?? "")|\(filter.owner?.rawValue ?? "")|\(filter.starredOnly)"
+        "\(query)|\(filter.type?.rawValue ?? "")|\(filter.modified?.rawValue ?? "")|\(filter.owner?.rawValue ?? "")|\(filter.starredOnly)|\(onlyInFolder)"
     }
 
     private var filterBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
+                if let folder {
+                    Menu {
+                        Button("Her yerde") { onlyInFolder = false }
+                        Button(folder.name) { onlyInFolder = true }
+                    } label: { chip(onlyInFolder ? folder.name : "Konum", active: onlyInFolder) }
+                }
                 Menu {
                     Button("Tümü") { filter.type = nil }
                     ForEach(SearchFilter.TypeFilter.allCases) { t in Button(t.title) { filter.type = t } }
@@ -490,6 +499,7 @@ struct SearchResultsView: View {
         guard let client = session.client else { return }
         var f = filter
         f.text = query
+        f.inFolder = (onlyInFolder ? folder?.id : nil)
         guard !f.isEmpty else { nodes = []; return }
         searching = true
         defer { searching = false }
