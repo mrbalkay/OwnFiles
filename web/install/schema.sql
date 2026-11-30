@@ -1,4 +1,4 @@
--- OwnFiles veritabanı şeması (SCHEMA_VERSION = 1; migrasyonlar dahil güncel hali)
+-- OwnFiles veritabanı şeması (SCHEMA_VERSION = 2; migrasyonlar dahil güncel hali)
 -- InnoDB, utf8mb4_unicode_ci, tüm zamanlar UTC. MySQL 5.7+ / MariaDB 10.4+ uyumlu.
 
 CREATE TABLE IF NOT EXISTS users (
@@ -47,7 +47,7 @@ CREATE TABLE IF NOT EXISTS nodes (
   id CHAR(36) CHARACTER SET ascii NOT NULL PRIMARY KEY,
   user_id INT UNSIGNED NOT NULL,
   parent_id CHAR(36) CHARACTER SET ascii NULL,
-  kind ENUM('folder','file') NOT NULL,
+  kind ENUM('folder','file','shortcut') NOT NULL,
   name VARCHAR(255) NOT NULL,
   name_key VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
   current_version_id BIGINT UNSIGNED NULL,
@@ -56,6 +56,10 @@ CREATE TABLE IF NOT EXISTS nodes (
   is_starred TINYINT(1) NOT NULL DEFAULT 0,
   trashed_at DATETIME NULL,
   trashed_root TINYINT(1) NOT NULL DEFAULT 0,
+  color VARCHAR(7) NULL,
+  description VARCHAR(1000) NULL,
+  shortcut_target_id CHAR(36) CHARACTER SET ascii NULL,
+  created_by INT UNSIGNED NULL,
   live_key VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin
     AS (IF(trashed_at IS NULL, CONCAT(COALESCE(parent_id, 'root'), '/', name_key), NULL)) STORED,
   created_at DATETIME NOT NULL,
@@ -65,7 +69,8 @@ CREATE TABLE IF NOT EXISTS nodes (
   KEY ix_nodes_parent (user_id, parent_id),
   KEY ix_nodes_trash (user_id, trashed_root, trashed_at),
   KEY ix_nodes_starred (user_id, is_starred),
-  KEY ix_nodes_updated (user_id, updated_at)
+  KEY ix_nodes_updated (user_id, updated_at),
+  KEY ix_nodes_shortcut (shortcut_target_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS file_versions (
@@ -90,9 +95,11 @@ CREATE TABLE IF NOT EXISTS changes (
   KEY ix_changes_user (user_id, seq)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Bağlantıyla paylaşım. user_id = düğümün sahibi; created_by = bağlantıyı oluşturan (sahip ya da düzenleyen).
 CREATE TABLE IF NOT EXISTS shares (
   id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   user_id INT UNSIGNED NOT NULL,
+  created_by INT UNSIGNED NULL,
   node_id CHAR(36) CHARACTER SET ascii NOT NULL,
   token_hash CHAR(64) CHARACTER SET ascii NOT NULL,
   password_hash VARCHAR(255) NULL,
@@ -104,6 +111,48 @@ CREATE TABLE IF NOT EXISTS shares (
   created_at DATETIME NOT NULL,
   UNIQUE KEY uq_shares_token (token_hash),
   KEY ix_shares_user (user_id, node_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Kişilerle paylaşım: düğüme (ve alt ağacına) üyelik. Erişim = sahiplik ya da düğüm/üst klasör üyeliği (en yüksek rol).
+CREATE TABLE IF NOT EXISTS node_members (
+  node_id CHAR(36) CHARACTER SET ascii NOT NULL,
+  user_id INT UNSIGNED NOT NULL,
+  role ENUM('viewer','commenter','editor') NOT NULL,
+  created_by INT UNSIGNED NOT NULL,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (node_id, user_id),
+  KEY ix_members_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Yorumlar.
+CREATE TABLE IF NOT EXISTS node_comments (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  node_id CHAR(36) CHARACTER SET ascii NOT NULL,
+  user_id INT UNSIGNED NOT NULL,
+  body TEXT NOT NULL,
+  created_at DATETIME NOT NULL,
+  KEY ix_comments_node (node_id, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Etkinlik: kim, ne zaman, ne yaptı (open = açtı; Ana sayfa önerileri için, etkinlik panelinde gösterilmez).
+CREATE TABLE IF NOT EXISTS node_activity (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  node_id CHAR(36) CHARACTER SET ascii NOT NULL,
+  user_id INT UNSIGNED NOT NULL,
+  action VARCHAR(24) NOT NULL,
+  detail VARCHAR(500) NULL,
+  at DATETIME NOT NULL,
+  KEY ix_activity_node (node_id, at),
+  KEY ix_activity_user (user_id, at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Sahip olmayanların kişisel yıldızları (sahip için nodes.is_starred).
+CREATE TABLE IF NOT EXISTS node_stars (
+  user_id INT UNSIGNED NOT NULL,
+  node_id CHAR(36) CHARACTER SET ascii NOT NULL,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (user_id, node_id),
+  KEY ix_stars_node (node_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS jobs (
