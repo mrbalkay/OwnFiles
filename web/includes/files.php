@@ -45,14 +45,14 @@ function file_create_node(int $o, ?string $parentId, string $name, string $sha, 
 }
 
 /** Var olan dosyaya yeni sürüm ekler. $o = sahip (kota), $actor = yazan. */
-function file_add_version(int $o, array $node, string $sha, int $size, string $source, ?int $actor = null): array
+function file_add_version(int $o, array $node, string $sha, int $size, string $source, ?int $actor = null, string $activity = 'upload'): array
 {
     $actor ??= $o;
     db_exec('INSERT INTO file_versions (node_id, blob_sha256, size, created_at, created_by, source) VALUES (?, ?, ?, ?, ?, ?)', [$node['id'], $sha, $size, now_utc(), $actor, $source]);
     $vid = (int) db()->lastInsertId();
     quota_add($o, $size);
     $r = node_update($o, $node, ['current_version_id' => $vid, 'size' => $size, 'mime' => mime_for($node['name'])], 'update');
-    activity_log($node['id'], $actor, 'upload', $source === 'restore' ? 'restore' : null);
+    activity_log($node['id'], $actor, $activity, $source === 'restore' ? 'restore' : null);
     return $r;
 }
 

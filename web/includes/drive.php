@@ -453,6 +453,172 @@ function search_id_chunks(?array $ids): array
     return $ids === null ? [null] : array_chunk($ids, 1000);
 }
 
+/* ------------------------------------------------------- depolama, ana sayfa (W7, W8) */
+
+/** {used_bytes, quota_bytes, trash_bytes, versions_bytes, files:[Node]} — en büyük dosyalar önce. */
+function storage_overview(int $u, int $limit, int $offset): array
+{
+    $limit = max(1, min(200, $limit));
+    $offset = max(0, $offset);
+    $usage = api_usage(user_find($u) ?? api_not_found())['json'];
+    $files = db_all(NODE_SELECT . " WHERE n.user_id = ? AND n.kind = 'file' AND n.trashed_at IS NULL ORDER BY n.size DESC, n.name LIMIT $limit OFFSET $offset", [$u]);
+    return $usage + ['files' => array_map(fn($r) => node_json(node_annotate($u, $r, 'owner')), $files)];
+}
+
+/** Ana sayfa önerileri: son 30 günde açtığım/düzenlediğim dosyalar ve en çok çalıştığım klasörler. */
+function home_suggestions(int $u): array
+{
+    $since = gmdate('Y-m-d H:i:s', time() - 30 * 86400);
+    $rows = db_all("SELECT a.node_id, MAX(a.at) AS last_at, MAX(a.id) AS last_id, COUNT(*) AS hits, n.kind, n.parent_id
+        FROM node_activity a JOIN nodes n ON n.id = a.node_id
+        WHERE a.user_id = ? AND a.at >= ? AND n.trashed_at IS NULL
+        GROUP BY a.node_id, n.kind, n.parent_id ORDER BY last_at DESC, last_id DESC LIMIT 500", [$u, $since]);
+    $recent = [];
+    $folderHits = [];
+    foreach ($rows as $r) {
+        $folder = $r['kind'] === 'folder' ? $r['node_id'] : $r['parent_id'];
+        if ($folder !== null) {
+            $folderHits[$folder] = ($folderHits[$folder] ?? 0) + (int) $r['hits'];
+        }
+        if ($r['kind'] === 'file' && count($recent) < 20) {
+            $n = home_node($u, $r['node_id']);
+            if ($n !== null) {
+                $recent[] = $n;
+            }
+        }
+    }
+    arsort($folderHits);
+    $folders = [];
+    foreach (array_keys($folderHits) as $fid) {
+        $n = home_node($u, (string) $fid);
+        if ($n !== null && $n['kind'] === 'folder') {
+            $folders[] = $n;
+        }
+        if (count($folders) >= 8) {
+            break;
+        }
+    }
+    return ['recent' => $recent, 'folders' => $folders];
+}
+
+/** Erişilebilir, çöpte olmayan düğümün JSON'u ya da null. */
+function home_node(int $u, string $id): ?array
+{
+    try {
+        return node_json(node_get($u, $id));
+    } catch (ApiError $e) {
+        return null;
+    }
+}
+
+/* ----------------------------------------------------------- metin belgesi (W9) */
+
+const TEXT_MAX = 5242880; // 5 MB
+const TEXT_EXTS = ['txt', 'md'];
+const TEXT_MERGE_SECONDS = 60;
+
+function text_content_valid($content): string
+{
+    if (!is_string($content) || strlen($content) > TEXT_MAX || !mb_check_encoding($content, 'UTF-8')) {
+        throw new ValidationError('invalid_content', 'content');
+    }
+    return $content;
+}
+
+/** İçeriği depoya koyar (çağırana bir referans) ve özetini döner. */
+function text_blob(string $content): string
+{
+    $sha = hash('sha256', $content);
+    $tmp = storage_path('tmp') . '/text-' . bin2hex(random_bytes(8));
+    if (file_put_contents($tmp, $content) !== strlen($content)) {
+        @unlink($tmp);
+        throw new RuntimeException('Metin diske yazılamadı (disk dolu olabilir)');
+    }
+    blob_put($tmp, $sha, true, true);
+    return $sha;
+}
+
+/** Düğüm düzenlenebilir bir metin belgesi mi (.txt/.md, ≤ 5 MB)? Değilse 422 not_text. */
+function text_assert(array $node): void
+{
+    $ext = strtolower((string) pathinfo($node['name'], PATHINFO_EXTENSION));
+    if ($node['kind'] !== 'file' || !in_array($ext, TEXT_EXTS, true) || (int) $node['size'] > TEXT_MAX) {
+        throw new ApiError(422, 'not_text', t('files.not_text'));
+    }
+}
+
+/** Yeni .txt/.md belgesi (uzantı yoksa .txt). Aynı ad varsa 409 name_exists. */
+function text_create(int $u, ?string $parentId, $name, $content, string $source): array
+{
+    $name = name_clean((string) $name);
+    $ext = strtolower((string) pathinfo($name, PATHINFO_EXTENSION));
+    if ($ext === '') {
+        $name = name_clean($name . '.txt');
+    } elseif (!in_array($ext, TEXT_EXTS, true)) {
+        throw new ValidationError('invalid_extension', 'name');
+    }
+    $content = text_content_valid($content);
+    $o = folder_owner($u, node_folder($u, $parentId, 'editor'));
+    quota_check($o, strlen($content));
+    $sha = text_blob($content);
+    return file_put($u, $parentId, $name, $sha, strlen($content), $source, 'fail')['node'];
+}
+
+function text_get(int $u, string $id): array
+{
+    $node = node_get($u, $id);
+    text_assert($node);
+    $sha = $node['blob_sha256'];
+    $content = $sha !== null && is_file(blob_path($sha)) ? file_get_contents(blob_path($sha)) : false;
+    if ($content === false) {
+        throw new ApiError(410, 'content_missing', 'Dosyanın içeriği diskte bulunamadı; yöneticiye bildirin.');
+    }
+    return ['content' => $content, 'node' => node_json($node)];
+}
+
+/**
+ * Belgeyi kaydeder (düzenleyen). if_version tutmazsa 409 version_conflict. Güncel sürümü aynı kişi son
+ * TEXT_MERGE_SECONDS saniyede oluşturduysa yeni sürüm açılmaz, o sürümün içeriği değiştirilir (otomatik kaydetme).
+ */
+function text_put(int $u, string $id, $content, ?int $ifVersion, string $source): array
+{
+    $content = text_content_valid($content);
+    $peek = node_access($u, $id, 'editor');
+    text_assert($peek);
+    $sha = hash('sha256', $content);
+    if ($sha === $peek['blob_sha256'] && ($ifVersion === null || $ifVersion === (int) $peek['version'])) {
+        return $peek;
+    }
+    $sha = text_blob($content);
+    $size = strlen($content);
+    try {
+        return of_tx(function () use ($u, $id, $sha, $size, $ifVersion, $source) {
+            $o = tree_lock_node($u, $id);
+            $node = node_access($u, $id, 'editor');
+            text_assert($node);
+            node_check_version($node, $ifVersion);
+            if ($sha === $node['blob_sha256']) {
+                blob_release($sha);
+                return $node;
+            }
+            $cur = db_row('SELECT * FROM file_versions WHERE id = ?', [$node['current_version_id']]);
+            $merge = $cur !== null && (int) $cur['created_by'] === $u && $cur['created_at'] >= gmdate('Y-m-d H:i:s', time() - TEXT_MERGE_SECONDS);
+            if (!$merge) {
+                quota_check($o, $size);
+                return file_add_version($o, $node, $sha, $size, $source, $u, 'edit');
+            }
+            quota_check($o, max(0, $size - (int) $cur['size']));
+            db_exec('UPDATE file_versions SET blob_sha256 = ?, size = ? WHERE id = ?', [$sha, $size, $cur['id']]);
+            blob_release($cur['blob_sha256']);
+            quota_add($o, $size - (int) $cur['size']);
+            return node_update($o, $node, ['size' => $size], 'update');
+        });
+    } catch (Throwable $e) {
+        blob_release($sha);
+        throw $e;
+    }
+}
+
 /* ----------------------------------------------------------------- yollar */
 
 function api_drive_routes(?array $user, array $body, array $query, string $uuid): array
@@ -469,6 +635,12 @@ function api_drive_routes(?array $user, array $body, array $query, string $uuid)
         ['POST', "#^/v1/nodes/$uuid/comments$#", fn($m) => api_ok(['comment' => comment_add(api_uid($user), $m[1], $body['body'] ?? null)], 201)],
         ['DELETE', '#^/v1/comments/(\d+)$#', function ($m) use ($user) { comment_delete(api_uid($user), (int) $m[1]); return api_ok(['ok' => true]); }],
         ['POST', '#^/v1/shortcuts$#', fn() => api_ok(['node' => node_json(shortcut_create(api_uid($user), $body['target_id'] ?? null, api_opt_id($body, 'parent_id')))], 201)],
+        ['GET', '#^/v1/storage$#', fn() => api_ok(storage_overview(api_uid($user), (int) ($query['limit'] ?? 50), (int) ($query['offset'] ?? 0)))],
+        ['GET', '#^/v1/home$#', fn() => api_ok(home_suggestions(api_uid($user)))],
+        ['POST', '#^/v1/files/text$#', fn() => api_ok(['node' => text_create(api_uid($user), api_opt_id($body, 'parent_id'), $body['name'] ?? '', $body['content'] ?? null, api_source())], 201)],
+        ['GET', "#^/v1/nodes/$uuid/text$#", fn($m) => api_ok(text_get(api_uid($user), $m[1]))],
+        ['PUT', "#^/v1/nodes/$uuid/text$#", fn($m) => api_ok(['node' => node_json(text_put(api_uid($user), $m[1], $body['content'] ?? null,
+            isset($body['if_version']) && $body['if_version'] !== null ? (int) $body['if_version'] : null, api_source()))])],
         ['POST', "#^/v1/nodes/$uuid/copy-here$#", fn($m) => api_ok(['node' => node_json(node_copy_here(api_uid($user), $m[1]))], 201)],
     ];
 }

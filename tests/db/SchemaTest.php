@@ -43,3 +43,16 @@ dbtest('şema 2: 002 migrasyonu güncel şemada tekrar çalıştırılabilir', f
     site_setting_cache_clear();
     assert_eq('2', site_setting('schema_version'));
 });
+
+dbtest('şema 2: migrasyon etkinlik geçmişini değişiklik akışından doldurur', function () {
+    $u = mk_user();
+    $a = folder_create($u, null, 'A');
+    node_rename($u, $a['id'], 'B', null);
+    db_exec('INSERT INTO changes (user_id, node_id, op, at) VALUES (?, ?, ?, ?)', [$u, uuid4(), 'delete', now_utc()]);
+    db_exec('DELETE FROM node_activity');
+    site_setting_set('schema_version', '1');
+    site_setting_cache_clear();
+    migrations_run();
+    $rows = db_all('SELECT node_id, user_id, action FROM node_activity ORDER BY id');
+    assert_eq([[$a['id'], $u, 'create'], [$a['id'], $u, 'rename']], array_map(fn($r) => [$r['node_id'], (int) $r['user_id'], $r['action']], $rows));
+});
