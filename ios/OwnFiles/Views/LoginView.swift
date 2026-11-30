@@ -11,9 +11,13 @@ struct LoginView: View {
     @State private var password = ""
     @State private var busy = false
     @State private var error: String?
+    @FocusState private var focus: Field?
+
+    private enum Field: Hashable { case server, email, password }
 
     var body: some View {
         NavigationStack {
+          ScrollViewReader { proxy in
             Form {
                 Section {
                     VStack(alignment: .leading, spacing: 6) {
@@ -44,6 +48,9 @@ struct LoginView: View {
                 Section {
                     TextField(ServerAddress.placeholder, text: $server)
                         .textContentType(.URL).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .focused($focus, equals: .server).submitLabel(.next)
+                        .onSubmit { focus = .email }
+                        .id(Field.server)
                 } header: {
                     Text("Sunucu adresi")
                 } footer: {
@@ -52,8 +59,13 @@ struct LoginView: View {
                 Section("Hesap") {
                     TextField("E-posta", text: $email)
                         .textContentType(.username).keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .focused($focus, equals: .email).submitLabel(.next)
+                        .onSubmit { focus = .password }
+                        .id(Field.email)
                     SecureField("Parola", text: $password).textContentType(.password)
+                        .focused($focus, equals: .password).submitLabel(.go)
                         .onSubmit { Task { await login() } }
+                        .id(Field.password)
                 }
                 if let error {
                     Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
@@ -69,8 +81,24 @@ struct LoginView: View {
                         }
                     }
                     .disabled(busy || server.isEmpty || email.isEmpty || password.isEmpty)
+                    .id("loginButton")
                 }
             }
+            // Klavye açılınca odaklanan alan (parolada "Giriş yap" düğmesi de) klavyenin üstüne kaydırılır.
+            .scrollDismissesKeyboard(.interactively)
+            .onChange(of: focus) { _, f in
+                guard let f else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    withAnimation(.easeOut(duration: 0.25)) {
+                        if f == .password {
+                            proxy.scrollTo("loginButton", anchor: .bottom)
+                        } else {
+                            proxy.scrollTo(f, anchor: .center)
+                        }
+                    }
+                }
+            }
+          }
             .sheet(isPresented: $scanning) {
                 QRScannerSheet { text in Task { await pair(scanned: text) } }
             }
