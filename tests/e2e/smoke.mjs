@@ -213,6 +213,83 @@ if (!(await page.evaluate(() => document.activeElement?.id === 'searchInput'))) 
 await page.keyboard.press('Escape');
 step('klavye kısayolları');
 
+// Kısayol (W4): klasöre kökte kısayol; açınca hedef klasör açılır.
+await page.click(`.row:has-text("${folder}")`, { button: 'right' });
+await page.click('.menu button:has-text("Kısayol ekle")');
+await page.click('.modal button:has-text("Buraya ekle")');
+await page.waitForSelector(`.row:has-text("${folder} (2)") .sc-badge`);
+await page.dblclick(`.row:has-text("${folder} (2)")`);
+await page.waitForSelector(`.crumbs a:has-text("${folder}")`);
+step('kısayol eklendi ve hedefi açıldı');
+
+// Kopyasını oluştur (W13), Bağlantıyı kopyala (W14), Yeni sürüm yükle (W12).
+await page.click('.row:has-text("Ödev Notları.txt")', { button: 'right' });
+await page.click('.menu button:has-text("Kopyasını oluştur")');
+await page.waitForSelector('.row:has-text("Ödev Notları (kopya).txt")');
+await page.click('.row:has-text("Ödev Notları.txt") >> nth=0', { button: 'right' });
+await page.click('.menu button:has-text("Bağlantıyı kopyala")');
+await page.waitForSelector('.toast:has-text("Bağlantı oluşturuldu ve kopyalandı")');
+const clip = await page.evaluate(() => navigator.clipboard.readText());
+if (!clip.startsWith(BASE + '/f/')) throw new Error('panoda bağlantı yok: ' + clip);
+await page.click('.row:has-text("Ödev Notları.txt") >> nth=0', { button: 'right' });
+await page.click('.menu button:has-text("Sürümler")');
+writeFileSync('/tmp/ofe2e-v2.txt', 'İkinci sürüm\n');
+await page.setInputFiles('.modal .nv-input', '/tmp/ofe2e-v2.txt');
+await page.waitForFunction(() => document.querySelectorAll('.modal .vlist li').length >= 2, null, { timeout: 15000 });
+await shot(page, 'versions');
+await page.keyboard.press('Escape');
+step('kopyası, bağlantı panoda, yeni sürüm');
+
+// Önizleyici (W10): resimde yakınlaştırma.
+writeFileSync('/tmp/ofe2e-resim.png', Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'));
+await page.setInputFiles('#fileInput', '/tmp/ofe2e-resim.png');
+await page.waitForSelector('.row:has-text("ofe2e-resim.png")', { timeout: 15000 });
+await page.dblclick('.row:has-text("ofe2e-resim.png")');
+await page.waitForSelector('.viewer img.zoomable');
+await page.click('.viewer button[aria-label="Yakınlaştır"]');
+await page.waitForSelector('.viewer .zoom-level:has-text("125%")');
+await page.waitForSelector('.viewer .v-print');
+await page.keyboard.press('Escape');
+step('önizleyicide yakınlaştırma');
+
+// Alan seçimi (W11): boş alandan sürükleyerek birden çok satır seç.
+await page.keyboard.press('Escape');
+const lb = await page.locator('.list').boundingBox();
+await page.mouse.move(lb.x + 420, lb.y + lb.height + 40);
+await page.mouse.down();
+await page.mouse.move(lb.x + 420, lb.y + lb.height - 60, { steps: 4 });
+await page.mouse.move(lb.x + 420, lb.y + 60, { steps: 6 });
+await page.mouse.up();
+const selCount = await page.locator('.row.selected').count();
+if (selCount < 2) throw new Error('alan seçimi çalışmadı: ' + selCount);
+await page.keyboard.press('Escape');
+step('alan seçimi: ' + selCount + ' öğe');
+
+// Klasör rengi (W5).
+await page.click('.crumbs a:has-text("Dosyalarım")');
+await page.click(`.row:has-text("${folder}") >> nth=0`, { button: 'right' });
+await page.click('.menu button:has-text("Klasör rengi")');
+await page.click('.modal .swatch[title="#16a765"]');
+await page.waitForFunction((f) => [...document.querySelectorAll('.row')].some((r) => r.textContent.includes(f) && r.querySelector('.ficon')?.style.color === 'rgb(22, 167, 101)'), folder);
+step('klasör rengi');
+
+// Rol kısıtı: görüntüleyene düşürülen kullanıcı yükleme/yeniden adlandırma görmez.
+await page.click(`.row:has-text("${folder}") >> nth=0`, { button: 'right' });
+await page.click('.menu button:has-text("Paylaş")');
+await page.selectOption(`.share-dlg .members li:has-text("${U2}") select`, 'viewer');
+await page.waitForSelector('.toast:has-text("Erişim güncellendi")');
+await page.keyboard.press('Escape');
+await p2.reload();
+await p2.waitForSelector('.view-head .role-tag:has-text("Görüntüleyen")');
+if (await p2.locator('.head-actions button:has-text("Yükle")').count()) throw new Error('görüntüleyen yükle düğmesini görüyor');
+await p2.click('.row:has-text("ofe2e-ayse.txt")', { button: 'right' });
+await p2.waitForSelector('.menu button:has-text("Kopyala")');
+if (await p2.locator('.menu button:has-text("Yeniden adlandır"), .menu button:has-text("Çöpe at")').count()) throw new Error('görüntüleyen düzenleme işlemlerini görüyor');
+await p2.keyboard.press('Escape');
+step('görüntüleyen rolünde düzenleme işlemleri gizli');
+await page.keyboard.press('Escape'); // seçimi kaldır
+await page.waitForSelector('#selbar', { state: 'hidden' });
+
 await page.screenshot({ path: OUT + '/desktop.png' });
 await page.click('#viewToggle');
 await page.screenshot({ path: OUT + '/desktop-grid.png' });

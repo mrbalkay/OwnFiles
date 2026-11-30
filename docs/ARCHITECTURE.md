@@ -16,7 +16,10 @@ Alan adları, JSON şekilleri ve URL'ler burada yazıldığı gibi uygulanır. T
 web/                  document root
   setup.php           ilk kurulum sihirbazı (kurulumdan sonra 404)
   login.php logout.php index.php cron.php (web cron: ?key=)
-  app/                web uygulaması (oturum gerekli)
+  app/                web uygulaması (oturum gerekli); arayüz assets/app/*.js (ES modülleri, çerçevesiz):
+                      main.js (yönlendirme, listeler, seçim, kısayollar), dialogs.js (paylaş, sürümler, renk, klavye yardımı),
+                      panel.js (ayrıntılar/etkinlik/yorumlar), preview.js (görüntüleyici), editor.js (metin belgesi),
+                      upload.js (parçalı yükleme kuyruğu), api.js, util.js
   admin/              yönetim paneli (is_admin)
   api/index.php       REST API ön denetleyicisi
   f/                  bağlantıyla paylaşım sayfası (ayrı vhost'tan da sunulur)
@@ -189,6 +192,18 @@ istemcileri içindir: sürüm tutmazsa dosya ezilmez, `ad (çakışan kopya YYYY
 `shortcut`, `share` (bağlantı), `member_add` / `member_update` (`detail:"e-posta (rol)"`), `member_remove`, `comment` (`detail`: ilk 100 karakter).
 `open` (dosya içeriği açıldı, 10 dk'da bir) yalnız Ana sayfa önerileri içindir, etkinlik panelinde gösterilmez.
 `detail` düz metindir; istemciler HTML olarak göstermez.
+
+### 4.3 Web istemcisi (Drive eşdeğerliği arayüzü)
+- Rotalar (`#/…`): `home` (W8), `files[/<id>]`, `shared` (benimle paylaşılanlar), `recent`, `starred`, `links` (bağlantılarım),
+  `trash`, `storage` (W7), `search?q=&type=&modified=&after=&before=&owner=&starred=1&in=` (W6), `edit/<id>` (W9).
+- Rol farkındalığı: menü, seçim çubuğu ve klasör düğmeleri düğümün `access` alanına göre gösterilir (görüntüleyen: aç/indir/
+  kopyala/kısayol/yıldız/yorumları oku; yorumcu: + yorum; düzenleyen: + yükle, yeni klasör, yeniden adlandır, taşı, çöpe at,
+  paylaş, bağlantıyı kopyala, renk/açıklama, yeni sürüm). Sunucu her işlemi yine kendisi denetler.
+- Kısayol (`kind:"shortcut"`) açılınca `GET nodes/{shortcut_target_id}`; 404 → "Kısayolun hedefi bulunamadı".
+- Metin düzenleyici yazmayı bırakınca ~1,2 sn sonra `PUT nodes/{id}/text` (`if_version`) gönderir; 409'da kaydetmeyi durdurur.
+- Kullanıcı metinleri (ad, yorum, açıklama, etkinlik ayrıntısı) her zaman `textContent` ile yazılır; `innerHTML` yalnız sabit SVG simgeleri içindir.
+- Klavye: `/` ara, `Shift+F` yeni klasör, `Shift+T` metin belgesi, `U`/`I` dosya/klasör yükle, `S` yıldız, `N`/`F2` yeniden adlandır,
+  `Z` taşı, `Shift+Z` kısayol, `Delete` çöp, `Ctrl+C`/`Ctrl+V` kopyala/yapıştır, `D` ayrıntılar, `?` liste.
 
 ## 5. Dosya sunumu güvenliği
 
