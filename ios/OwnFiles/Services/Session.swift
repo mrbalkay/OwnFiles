@@ -17,7 +17,7 @@ final class Session: ObservableObject {
         if let s = UserDefaults.standard.string(forKey: "serverURL"), let u = URL(string: s) { serverURL = u }
         token = Keychain.get("token")
         if let data = UserDefaults.standard.data(forKey: "user") { user = try? JSONDecoder().decode(ServerUser.self, from: data) }
-        NotificationCenter.default.addObserver(forName: .ownFilesUnauthorized, object: nil, queue: .main) { _ in
+        _ = NotificationCenter.default.addObserver(forName: .ownFilesUnauthorized, object: nil, queue: .main) { _ in
             Task { @MainActor in Session.shared.dropToken() }
         }
     }

@@ -151,7 +151,7 @@ final class NodeActionCenter: ObservableObject {
         run { client in
             let r = try await client.bulk("trash", ids: [node.id])
             if let f = r.failed.first { throw APIError.server(status: 409, code: f.code, message: "", received: nil) }
-            OfflineStore.shared.remove(node.id)
+            await MainActor.run { OfflineStore.shared.remove(node.id) }
         }
     }
 

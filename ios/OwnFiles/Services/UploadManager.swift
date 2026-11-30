@@ -87,7 +87,7 @@ final class UploadManager: ObservableObject {
 
     func remove(_ id: String) {
         guard let job = jobs.first(where: { $0.id == id }) else { return }
-        if job.state == .uploading { runner?.cancel(); runner = nil; isRunning = false }
+        if job.state == .uploading { stopRunner() }
         try? FileManager.default.removeItem(at: filesDir.appendingPathComponent(job.localName))
         jobs.removeAll { $0.id == id }
         inFlight[id] = nil
@@ -104,9 +104,7 @@ final class UploadManager: ObservableObject {
     }
 
     func cancelAll() {
-        runner?.cancel()
-        runner = nil
-        isRunning = false
+        stopRunner()
         BackgroundUploader.shared.cancelAll()
         for j in jobs { try? FileManager.default.removeItem(at: filesDir.appendingPathComponent(j.localName)) }
         jobs = []
@@ -120,12 +118,26 @@ final class UploadManager: ObservableObject {
         isRunning = true
         lastError = nil
         beginBackgroundTime()
+        let token = UUID()
+        runToken = token
         runner = Task { [weak self] in
             await self?.runLoop()
-            self?.runner = nil
-            self?.isRunning = false
-            self?.endBackgroundTime()
+            // İptal edilip yerine yenisi başlatıldıysa yenisinin durumuna dokunma.
+            guard let self, self.runToken == token else { return }
+            self.runner = nil
+            self.isRunning = false
+            self.endBackgroundTime()
         }
+    }
+
+    private var runToken: UUID?
+
+    private func stopRunner() {
+        runner?.cancel()
+        runner = nil
+        runToken = nil
+        isRunning = false
+        endBackgroundTime()
     }
 
     /// Uygulama arka plana geçince parçalar arasında kuyruğun sürmesi için kısa ek süre.
