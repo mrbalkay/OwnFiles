@@ -151,7 +151,7 @@ jobs:
           if archive; then echo "Arşiv tamam."; exit 0; fi
           if grep -q "application-groups" "$RUNNER_TEMP/archive.log"; then
             echo "----- İlk denemenin imzalama hataları (App Group) -----"
-            grep -E "(error|Error|warning):" "$RUNNER_TEMP/archive.log" | grep -i -E "group|provision|entitle|profile|capabilit" | sort -u | head -20 || true
+            grep -i -E "error|failed|requires|provisioning|entitlement" "$RUNNER_TEMP/archive.log" | grep -v "^ *export \|setenv" | sort -u | head -40 || true
             echo "::warning::App Group 'group.net.balkay.ownfiles' developer portalında kayıtlı/atanmış değil. Bu derleme App Group olmadan yapılıyor: uygulama tam çalışır, 'OwnFiles'a kaydet' paylaşım uzantısı ise giriş bilgisini göremez ve 'Önce giriş yapın' der. Grubu developer.apple.com → Identifiers → App Groups bölümünde oluşturun; sonraki derlemeler grubu kullanır."
             for f in ios/OwnFiles/OwnFiles.entitlements ios/OwnFilesShare/OwnFilesShare.entitlements; do
               /usr/libexec/PlistBuddy -c "Delete :com.apple.security.application-groups" "$f" || true
