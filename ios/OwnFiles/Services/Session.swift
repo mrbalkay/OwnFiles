@@ -24,6 +24,8 @@ final class Session: ObservableObject {
         serverURL = storedServer
         token = storedToken
         if let data = UserDefaults.standard.data(forKey: "user") { user = try? JSONDecoder().decode(ServerUser.self, from: data) }
+        // Bu sürümden önce oturum açmış kullanıcı: yerel verinin sahibi odur.
+        if let user, Self.localDataOwner == nil { Self.localDataOwner = user.id }
         _ = NotificationCenter.default.addObserver(forName: .ownFilesUnauthorized, object: nil, queue: .main) { _ in
             Task { @MainActor in Session.shared.dropToken() }
         }
@@ -47,6 +49,12 @@ final class Session: ObservableObject {
         let client = APIClient(baseURL: url, token: nil)
         let body = LoginBody(email: email.trimmingCharacters(in: .whitespaces), password: password, deviceName: UIDevice.current.name, platform: "ios")
         let r: LoginResponse = try await client.send("POST", "auth/login", body: body)
+        // Başka bir hesap giriyorsa önceki hesabın kuyruğu, çevrimdışı kopyaları, önbelleği ve paylaşım
+        // gelen kutusu yeni hesaba taşınmasın: hepsi silinir (jeton süresi dolup başkası girdiğinde de).
+        if AccountGuard.mustWipe(previousOwner: Self.localDataOwner, newUser: r.user.id, hasLocalData: Self.hasLocalData) {
+            Self.wipeLocalData()
+        }
+        Self.localDataOwner = r.user.id
         AppGroup.storeServer(url)
         Keychain.set(r.token, for: "token")
         UserDefaults.standard.set(try? JSONEncoder().encode(r.user), forKey: "user")
@@ -66,10 +74,33 @@ final class Session: ObservableObject {
 
     func logout() async {
         if let client { _ = try? await client.send("POST", "auth/logout", body: EmptyBody(), as: OkResponse.self) }
+        Self.wipeLocalData()
+        Self.localDataOwner = nil
+        dropToken()
+    }
+
+    // MARK: Yerel verinin sahibi
+
+    private static let ownerKey = "localDataOwner"
+
+    /// Yükleme kuyruğu, çevrimdışı dizin, önizleme önbelleği ve gelen kutusu hangi kullanıcıya ait.
+    private static var localDataOwner: Int? {
+        get { UserDefaults.standard.object(forKey: ownerKey) as? Int }
+        set {
+            if let newValue { UserDefaults.standard.set(newValue, forKey: ownerKey) } else { UserDefaults.standard.removeObject(forKey: ownerKey) }
+        }
+    }
+
+    private static var hasLocalData: Bool {
+        !UploadManager.shared.jobs.isEmpty || !OfflineStore.shared.index.entries.isEmpty
+            || !(AppGroup.inbox?.pending().isEmpty ?? true) || FileCache.size() > 0
+    }
+
+    private static func wipeLocalData() {
         UploadManager.shared.cancelAll()
         OfflineStore.shared.removeAll()
         FileCache.clear()
-        dropToken()
+        if let inbox = AppGroup.inbox { for e in inbox.pending() { inbox.remove(e) } }
     }
 
     /// Jeton geçersiz ya da çıkış: yerel jeton silinir, giriş ekranına dönülür.

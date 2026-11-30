@@ -289,10 +289,12 @@ final class UploadManager: ObservableObject {
         for entry in inbox.pending() {
             do {
                 try enqueue(file: inbox.fileURL(entry), filename: entry.filename, parentId: entry.parentId, move: true)
+                // Dosya kuyruğa taşındı; yalnız künye kaldı.
+                inbox.remove(entry)
             } catch {
+                // Öğe gelen kutusunda kalır (dosyanın tek kopyası); sonraki etkinleşmede yeniden denenir.
                 lastError = "\(entry.filename) paylaşımdan alınamadı: \(error.localizedDescription)"
             }
-            inbox.remove(entry)
         }
     }
 }
