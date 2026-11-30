@@ -12,7 +12,6 @@ function render_simple_head(string $title, string $bodyClass = 'simple'): void
         . '<meta name="robots" content="noindex,nofollow">'
         . '<title>' . e($title) . ' · OwnFiles</title>'
         . '<link rel="icon" href="' . e(asset('img/icon.svg')) . '" type="image/svg+xml">'
-        . '<link rel="icon" href="' . e(asset('img/favicon-32.png')) . '" type="image/png" sizes="32x32">'
         . '<link rel="apple-touch-icon" href="' . e(asset('img/apple-touch-icon.png')) . '">'
         . '<link rel="stylesheet" href="' . e(asset('css/site.css')) . '">'
         . '</head><body class="' . e($bodyClass) . '"><main class="card">'
