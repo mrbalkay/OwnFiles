@@ -12,6 +12,9 @@ Google Drive iOS uygulamasının OwnFiles karşılığı (SwiftUI, iOS 17+, Xcod
 | `OwnFiles/App` | Uygulama girişi, sekmeler, arka plan URLSession kancası |
 | `OwnFiles/Services` | API istemcisi (Bearer), Keychain, oturum, yükleme kuyruğu, çevrimdışı depo, önbellek, küçük resimler |
 | `OwnFiles/Views` | Giriş, gezgin, önizleme (QuickLook), paylaşım, yükleme kaynakları, ayrıntılar/sürümler/yorumlar, hesap |
+| `OwnFilesShare/` | Paylaşım uzantısı "OwnFiles'a kaydet" (`net.balkay.ownfiles.share`, M9) |
+| `Shared/` | Uygulama ve uzantının ortak kodu: App Group (`group.net.balkay.ownfiles`), Keychain, dosya parçalama |
+| `scripts/` | App Store Connect betikleri (`asc_api.py`, `asc_prepare.py`: Bundle ID'ler ve App Groups yeteneği) |
 
 ## Derleme ve test
 
@@ -22,7 +25,10 @@ xcodegen generate          # Xcode projesi
 open OwnFiles.xcodeproj
 ```
 
-GitHub Actions: `.github/workflows/ios-build-check.yml` imzasız simülatör derlemesi yapar ve uygulamayı açıp çökme denetler.
+GitHub Actions:
+- `.github/workflows/ios-build-check.yml`: çekirdek testler, imzasız simülatör derlemesi, uzantının gömülü olması, açılışta çökme denetimi.
+- `.github/workflows/ios-testflight.yml`: `main`'e `ios/**` gönderiminde ya da elle; arşivler, imzalar, TestFlight'a yükler.
+  Sahibin yapması gerekenler: `../docs/TESTFLIGHT.md`.
 
 ## İşlevler (spec §3)
 
@@ -34,6 +40,8 @@ GitHub Actions: `.github/workflows/ios-build-check.yml` imzasız simülatör der
 - **M6** Fotoğraflar (çoklu), Dosyalar, kamera, belge tarama (PDF); 50 MB parçalı, kaldığı yerden devam eden yükleme, ilerleme.
 - **M7** Yeni klasör, yeniden adlandır, taşı, kopyala, kopyasını oluştur, yıldız, çöp/geri yükle/kalıcı sil, ayrıntılar, sürümler, yorumlar.
 - **M8** Çevrimdışı kullanılabilir dosyalar (açılışta güncellenir).
+- **M9** Paylaşım uzantısı: başka uygulamadan Paylaş → "OwnFiles'a kaydet" → klasör seç → yükle. Sunucuya ulaşılamazsa
+  dosyalar App Group gelen kutusuna bırakılır, uygulama açılınca yükleme kuyruğuna alınır.
 - **M10** Sunucuya ulaşılamazsa: "Sunucuya ulaşılamıyor — Tailscale bağlı mı?".
 
 Sunucu §4 uçlarını (home, shared-with-me, members, comments, activity, copy-here) henüz sunmuyorsa uygulama

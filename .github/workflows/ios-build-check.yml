@@ -72,6 +72,11 @@ jobs:
       - name: Çalıştır, çökme kontrolü
         run: |
           APP=$(find build/dd/Build/Products -name "OwnFiles.app" -maxdepth 3 | head -1)
+          if [ -d "$APP/PlugIns/OwnFilesShare.appex" ]; then
+            echo "✅ paylaşım uzantısı (OwnFilesShare.appex) gömülü"
+          else
+            echo "::error::❌ OwnFilesShare.appex uygulamaya gömülmemiş"; exit 1
+          fi
           xcrun simctl install "$UDID" "$APP"
           mkdir -p "$RUNNER_TEMP/shots"
           xcrun simctl launch "$UDID" net.balkay.ownfiles > /dev/null
