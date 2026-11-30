@@ -1,0 +1,10 @@
+# OwnFiles cron (günlük bakım + kuyrukta kalan işler). ownfiles-cron.timer ile her dakika çalışır.
+[Unit]
+Description=OwnFiles cron tick
+
+[Service]
+Type=oneshot
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/ownfiles
+ExecStart=/usr/bin/php /var/www/ownfiles/bin/cron.php 50

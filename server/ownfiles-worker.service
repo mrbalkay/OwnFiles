@@ -1,0 +1,19 @@
+# OwnFiles iş kuyruğu işçisi (önizlemeler, Office → PDF)
+[Unit]
+Description=OwnFiles worker
+After=network.target mysql.service mariadb.service
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/ownfiles
+ExecStart=/usr/bin/php /var/www/ownfiles/bin/worker.php
+Restart=always
+RestartSec=5
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=6
+
+[Install]
+WantedBy=multi-user.target
