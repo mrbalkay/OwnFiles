@@ -35,6 +35,7 @@ web/                  document root
     serve.php         güvenli dosya sunumu (Range)
     zip.php           klasörü zip olarak indirme
     previews.php      önizleme işleri (vips, ffmpeg, pdftoppm, soffice)
+    video.php         tarayıcı için video: ffprobe yoklaması, H.264 web kopyası (transcode işi), nodes/{id}/video
     shares.php        bağlantıyla paylaşım
     apps.php          kardeş uygulamaların web adresleri (docs/INTEGRATION.md)
     pair.php          QR ile mobil eşleştirme kodları
@@ -43,7 +44,7 @@ web/                  document root
     api.php           yönlendirici ve uç işleyicileri
   install/schema.sql  şema · install/migrations/NNN_*.sql
   lang/{tr,en}/*.php  çeviriler
-bin/                  worker.php · cron.php · export.php
+bin/                  worker.php · cron.php · export.php · transcode-videos.php
 server/               Ubuntu kurulumu, Apache/systemd birimleri, Tailscale paylaşım kurulumu
 tests/                php tests/run.php
 ```
@@ -57,6 +58,7 @@ tests/                php tests/run.php
 | `blobs/aa/bb/<sha256>` | İçerik. Özete göre tek kopya (`blobs.ref_count` = kullanan sürüm sayısı); asla değiştirilmez. Sayaç 0 olup 24 saat geçince GC siler |
 | `derived/thumb/aa/<sha256>.webp\|jpg` | 360 px küçük resim (yeniden üretilebilir, yedeğe girmez) |
 | `derived/pdf/aa/<sha256>.pdf` | Office belgesinin PDF hali |
+| `derived/video/aa/<sha256>.mp4` | Tarayıcıda oynatılamayan videonun H.264/AAC web kopyası (§6 `transcode`; orijinal korunur) |
 | `uploads/<id>.part` | Yarım yüklemeler (48 saat) |
 | `tmp/` `logs/` `sessions/` | Geçici dosyalar (zip'ler 1 saat), günlükler, PHP oturumları |
 
@@ -65,6 +67,8 @@ Blob yazımı: kaynak özeti her zaman yeniden hesaplanır → `tmp/`'ye kopya �
 ## 3. Veritabanı (özet — kesin hali `web/install/schema.sql`)
 
 - `users` (quota_bytes NULL = sınırsız; used_bytes = tüm sürümler + çöp), `api_tokens` (platform `ios`/`windows`), `site_settings`, `rate_limits`, `audit_log`, `jobs`, `uploads`
+- `video_probes` (şema 4) — sha256 PK; ffprobe sonucu: container (`mp4` = MP4/MOV/M4V, `webm` = WebM/MKV, diğer), vcodec, acodec,
+  pix_fmt, width, height, duration, playable, probed_at. İçeriğe bağlıdır, bir kez yoklanır; blob GC siler
 - `pair_codes` (şema 3) — QR ile eşleştirme: user_id, code_hash (sha256), created_at, expires_at (+5 dk), used_at, device_name (docs/INTEGRATION.md §5)
 - `blobs` — sha256 PK, size, ref_count, released_at, verified_at
 - `nodes` — id (UUID), user_id (**sahip**), parent_id (NULL = kök), kind `folder`/`file`/`shortcut`, name, name_key (NFC + harf katlama, `İ`→`i`),
@@ -152,6 +156,7 @@ Blob yazımı: kaynak özeti her zaman yeniden hesaplanır → `tmp/`'ye kopya �
 | POST | `trash/empty` | – | `{purged}` |
 | GET | `nodes/{id}/content` | `inline=1` | dosya; satır içi yalnız güvenli türler (§5) |
 | GET | `nodes/{id}/thumb` | – | görüntü; yoksa 202 + SVG yer tutucu |
+| GET | `nodes/{id}/video` | – | oynatmak için video (Range): web kopyası varsa o (`video/mp4`); yoksa tarayıcının oynatabildiği orijinal (MOV da `video/mp4` türüyle); oynatılamıyorsa 202 `{status:"transcoding"}` (dönüştürme işi kuyruğa konur; istemci 5 sn'de bir yeniden sorar); ffmpeg yoksa ya da dosyada video akışı yoksa 409 `{status:"unsupported"}`, dönüştürme kalıcı başarısızsa 409 `{status:"failed"}`. Erişim `content` ile aynı (görüntüleyen). İndirme için `content` (orijinal) kullanılır |
 | GET | `nodes/{id}/pdf` | – | Office belgesinin PDF'i; hazırlanıyorsa 202 `{status:"pending"}`; araç yoksa 404 `no_preview` |
 | GET | `nodes/{id}/versions` | – | `{versions:[Version]}` yeni önce |
 | POST | `nodes/{id}/versions/{vid}/restore` | – | `{node}` |
@@ -210,6 +215,9 @@ istemcileri içindir: sürüm tutmazsa dosya ezilmez, `ad (çakışan kopya YYYY
 - Rol farkındalığı: menü, seçim çubuğu ve klasör düğmeleri düğümün `access` alanına göre gösterilir (görüntüleyen: aç/indir/
   kopyala/kısayol/yıldız/yorumları oku; yorumcu: + yorum; düzenleyen: + yükle, yeni klasör, yeniden adlandır, taşı, çöpe at,
   paylaş, bağlantıyı kopyala, renk/açıklama, yeni sürüm). Sunucu her işlemi yine kendisi denetler.
+- Video görüntüleyicide `nodes/{id}/video` ile oynatılır: 202 iken "Video tarayıcı için hazırlanıyor…" gösterilir ve 5 sn'de bir
+  yeniden sorulur; 409 ya da `<video>` öğesinin `error` olayında "Bu video tarayıcıda oynatılamıyor" ve "İndir" (orijinal).
+  Paylaşım sayfası (`/f/`) web kopyası varsa `<video>` için onu (`?a=video`) kullanır.
 - Kısayol (`kind:"shortcut"`) açılınca `GET nodes/{shortcut_target_id}`; 404 → "Kısayolun hedefi bulunamadı".
 - Metin düzenleyici yazmayı bırakınca ~1,2 sn sonra `PUT nodes/{id}/text` (`if_version`) gönderir; 409'da kaydetmeyi durdurur.
 - Kullanıcı metinleri (ad, yorum, açıklama, etkinlik ayrıntısı) her zaman `textContent` ile yazılır; `innerHTML` yalnız sabit SVG simgeleri içindir.
@@ -225,7 +233,15 @@ istemcileri içindir: sürüm tutmazsa dosya ezilmez, `ad (çakışan kopya YYYY
 
 ## 6. İş kuyruğu ve bakım
 
-- `preview` — küçük resim (vips → GD; ffmpeg; pdftoppm). İçerik başına bir kez; araç yoksa `skipped`.
+- `preview` — küçük resim (vips → GD; ffmpeg; pdftoppm). İçerik başına bir kez; araç yoksa `skipped`. Videoda ayrıca ffprobe
+  yoklaması (`video_probes`); tarayıcıda oynatılamıyorsa `transcode` işi konur.
+- `transcode` — tarayıcı için video kopyası (video.php). Tarayıcıların genelde oynatabildiği: MP4/MOV içinde 8 bit H.264,
+  WebM/MKV içinde VP8/VP9/AV1; ses yok ya da AAC/MP3/Opus/Vorbis. Diğerleri (araç kameralarının HEVC/H.265'i, PCM ses, MPEG-4
+  Part 2, 10 bit H.264, AVI…) için `nice -n 19 ffmpeg` (kabuksuz, argv dizisi, yalnız blob yolu; dosya adı komuta girmez):
+  libx264 `-preset veryfast -crf 23`, yuv420p, en uzun kenar ≤ 1920 px (büyütmez, oran korunur), AAC 128k, `+faststart` →
+  geçici dosya → `rename` ile `derived/video/aa/<sha256>.mp4`. Süre sınırı 6 saat; bu türde çalışan iş ancak 6 saat 10 dk sonra
+  bayat sayılır (diğerleri 30 dk). Öncelik 9 (önizlemelerden sonra). Var olan videolar: Yönetim → "Önizlemeleri yeniden üret"
+  ya da `php bin/transcode-videos.php [--dry-run]`.
 - `office` — Office → PDF (soffice, 120 sn). Yalnız ağsız işçi (`ownfiles-office.service`, `PrivateNetwork=yes`) alır; genel işçi ve
   cron almaz. Ağsız olmayan süreçte dönüşüm hiç çalışmaz (geri dönüş yok).
 - Tüketiciler: `bin/worker.php` (systemd `ownfiles-worker`), `bin/cron.php` (systemd timer, dakikalık).

@@ -110,10 +110,10 @@ dbtest('eşleştirme: IP başına 15 dakikada 10 deneme', function () {
 });
 
 dbtest('şema 3: pair_codes kurulu; 003 migrasyonu tekrar çalıştırılabilir', function () {
-    assert_eq(3, SCHEMA_VERSION);
+    assert_true(SCHEMA_VERSION >= 3);
     $cols = db()->query('SHOW COLUMNS FROM pair_codes')->fetchAll(PDO::FETCH_COLUMN);
     assert_eq(['id', 'user_id', 'code_hash', 'created_at', 'expires_at', 'used_at', 'device_name'], $cols);
     site_setting_set('schema_version', '2');
     site_setting_cache_clear();
-    assert_eq(3, migrations_run());
+    assert_eq(SCHEMA_VERSION, migrations_run());
 });

@@ -4,6 +4,7 @@
  * aynı içeriği kullanan tüm dosyalar/sürümler paylaşır. Araç yoksa iş "skipped" olur.
  *   thumb: 360 px (resim: vips → GD; video: ffmpeg karesi; pdf/office: pdftoppm ilk sayfa)
  *   pdf:   Office belgelerinin PDF hali (soffice, zaman aşımlı, mümkünse ağsız)
+ *   video: tarayıcıda oynatılamayan videoların H.264 MP4 kopyası (video.php, ayrı 'transcode' işi)
  */
 declare(strict_types=1);
 
@@ -44,7 +45,7 @@ function preview_kind(string $mime, string $name): ?string
 /** Türevin diskteki yolu; yoksa null. */
 function derived_find(string $sha256, string $variant): ?string
 {
-    foreach ($variant === 'pdf' ? ['pdf'] : ['webp', 'jpg'] as $ext) {
+    foreach (match ($variant) { 'pdf' => ['pdf'], 'video' => ['mp4'], default => ['webp', 'jpg'] } as $ext) {
         $p = derived_path($sha256, $variant, $ext);
         if (is_file($p) && filesize($p) > 0) {
             return $p;
@@ -86,6 +87,9 @@ function job_preview(array $p): string
         'office' => preview_office($src, $sha, (string) ($p['ext'] ?? 'docx')),
         default => false,
     };
+    if ($kind === 'video') {
+        video_after_preview($sha); // tarayıcıda oynatılamıyorsa web kopyası işi (video.php)
+    }
     return $ok ? 'done' : 'skipped';
 }
 

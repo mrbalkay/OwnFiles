@@ -54,9 +54,10 @@ function blobs_gc(): int
         try {
             if (db_exec('DELETE FROM blobs WHERE sha256 = ? AND ref_count <= 0', [$sha]) === 1) {
                 @unlink(blob_path($sha));
-                foreach ([['thumb', 'webp'], ['thumb', 'jpg'], ['pdf', 'pdf']] as [$v, $ext]) {
+                foreach ([['thumb', 'webp'], ['thumb', 'jpg'], ['pdf', 'pdf'], ['video', 'mp4']] as [$v, $ext]) {
                     @unlink(derived_path($sha, $v, $ext));
                 }
+                db_exec('DELETE FROM video_probes WHERE sha256 = ?', [$sha]);
                 $n++;
             }
         } finally {

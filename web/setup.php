@@ -27,7 +27,8 @@ $checks = [
 $tools = tools_detect(true);
 $toolRows = [
     ['vipsthumbnail', $tools['vipsthumbnail'], 'Resim küçük resimleri (HEIC dahil)'],
-    ['ffmpeg', $tools['ffmpeg'], 'Video küçük resimleri'],
+    ['ffmpeg', $tools['ffmpeg'], 'Video küçük resimleri ve tarayıcı için video dönüştürme (HEVC → H.264)'],
+    ['ffprobe', $tools['ffprobe'], 'Videonun tarayıcıda oynatılıp oynatılamayacağının denetimi'],
     ['pdftoppm', $tools['pdftoppm'], 'PDF küçük resimleri'],
     ['soffice', $tools['soffice'], 'Office belgelerinin önizlemesi (isteğe bağlı)'],
 ];

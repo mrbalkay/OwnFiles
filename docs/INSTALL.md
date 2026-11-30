@@ -27,7 +27,23 @@ systemd birimleri. Erişim yalnız Tailscale üzerindendir; yedeği OwnMemories'
    (`/srv/ownfiles`) ve uygulama adresini girin; yönetici hesabınızı oluşturun.
 4. İşçileri başlatın: `sudo systemctl start ownfiles-worker ownfiles-office` (ikincisi yalnız `--with-office` ile; Office
    belgelerini **ağ bağlantısı olmadan** PDF'e çevirir, veritabanına Unix soketiyle bağlanır)
-5. Yönetim → Sistem'de araçların (vips, ffmpeg, pdftoppm, soffice) "var" olduğunu görün.
+5. Yönetim → Sistem'de araçların (vips, ffmpeg, ffprobe, pdftoppm, soffice) "var" olduğunu görün.
+
+### Video dönüştürme (HEVC/H.265)
+
+Araç kameraları ve telefonlar videoları çoğu zaman HEVC/H.265 (ya da PCM sesle) kaydeder; Firefox/Chrome bunları oynatamaz
+("Desteklenen biçimlerde veya MIME türlerinde video bulunamadı"). İşçi her yeni videoyu `ffprobe` ile yoklar ve
+oynatılamayanlar için düşük öncelikle (`nice`) H.264/AAC MP4 bir **web kopyası** üretir (`/srv/ownfiles/derived/video/`;
+en uzun kenar ≤ 1920 px). Görüntüleyici kopya hazırlanırken "Video tarayıcı için hazırlanıyor…" gösterir; "İndir" her zaman
+orijinali verir. Uzun bir video dakikalarca CPU kullanabilir; dönüştürmeleri yalnız `ownfiles-worker` (ya da cron) yapar.
+Güncellemeden önce yüklenmiş videolar için bir kez:
+
+```bash
+sudo -u www-data php /var/www/ownfiles/bin/transcode-videos.php --dry-run   # kaç video dönüştürülecek
+sudo -u www-data php /var/www/ownfiles/bin/transcode-videos.php             # işleri kuyruğa koy
+```
+
+(Yönetim → "Önizlemeleri yeniden üret" de aynısını yapar.) Web kopyaları yeniden üretilebilir; yedeğe girmeleri gerekmez.
 
 Betik `tailscale serve --bg --https=8444 http://127.0.0.1:8092` komutunu kendisi çalıştırır. OwnMemories'in 443
 portundaki yayını etkilenmez; kontrol: `tailscale serve status`.
@@ -95,6 +111,7 @@ bir kez durur; kazanç Yönetim → Genel bakış'ta "Tek kopya kazancı" olarak
 |---|---|
 | Adres açılmıyor | Telefonda/bilgisayarda Tailscale bağlı mı? Sunucuda `tailscale serve status` 8444'ü gösteriyor mu? |
 | 502 / boş sayfa | `sudo systemctl status apache2`, `/var/log/apache2/ownfiles-error.log` |
+| Video oynatılamıyor / hep "hazırlanıyor" | `ffmpeg -version`; `sudo systemctl status ownfiles-worker`; Yönetim → İşler (`transcode` başarısız mı?) |
 | Küçük resim yok | `sudo systemctl status ownfiles-worker`; Yönetim → İşler → başarısızlar; Yönetim → Sistem → araçlar |
 | Office önizlemesi "yok" | `install-ubuntu.sh --with-office` ya da `sudo apt install libreoffice-core-nogui libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui`, sonra Sistem → "Araçları yeniden tara" |
 | Paylaşım bağlantısı dışarıdan açılmıyor | `sudo bash /var/www/ownfiles/server/setup-share.sh --status` (Funnel 10000 açık mı?) |

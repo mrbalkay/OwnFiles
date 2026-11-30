@@ -22,7 +22,7 @@ return [
     'uploads_title' => 'Yüklemeler', 'uploads_done' => '{n} dosya yüklendi',
     'conflict_title' => '“{name}” bu klasörde zaten var', 'conflict_version' => 'Yeni sürüm olarak kaydet', 'conflict_keep' => 'İkisini de tut',
     'conflict_skip' => 'Atla', 'apply_all' => 'Diğerlerine de uygula',
-    'preview_pending' => 'Önizleme hazırlanıyor…', 'no_preview' => 'Bu dosya için önizleme yok.', 'text_truncated' => 'İlk 1 MB gösteriliyor.',
+    'preview_pending' => 'Önizleme hazırlanıyor…', 'video_preparing' => 'Video tarayıcı için hazırlanıyor…', 'video_unplayable' => 'Bu video tarayıcıda oynatılamıyor.', 'no_preview' => 'Bu dosya için önizleme yok.', 'text_truncated' => 'İlk 1 MB gösteriliyor.',
     'share_title' => '“{name}” paylaş', 'share_expiry' => 'Süre', 'share_never' => 'Süresiz', 'share_days' => '{n} gün', 'share_password' => 'Parola (isteğe bağlı)',
     'share_allow_download' => 'İndirmeye izin ver', 'share_create' => 'Bağlantı oluştur', 'share_link' => 'Bağlantı', 'share_copy' => 'Kopyala',
     'share_copied' => 'Bağlantı kopyalandı', 'share_once' => 'Bu bağlantı yalnız şimdi gösterilir; kopyalayıp saklayın.', 'share_existing' => 'Etkin bağlantılar',

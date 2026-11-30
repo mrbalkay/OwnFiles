@@ -70,7 +70,7 @@ return array (
   'bk_last_success' => 'Last successful backup',
   'bk_manage' => 'Backup settings and “Back up now” are in the OwnMemories admin panel.',
   'integrity_blob' => 'Affected content (sha256)',
-  'rerender_help' => 'Queues preview jobs for files without a thumbnail.',
+  'rerender_help' => 'Queues preview jobs for files without a thumbnail, and browser-copy (transcode) jobs for videos browsers cannot play.',
   'office' => 'Office previews',
   'tool_optional' => 'optional',
   'apps' => 'Apps',

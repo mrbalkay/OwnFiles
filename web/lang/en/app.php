@@ -22,7 +22,7 @@ return [
     'uploads_title' => 'Uploads', 'uploads_done' => '{n} file(s) uploaded',
     'conflict_title' => '“{name}” already exists in this folder', 'conflict_version' => 'Save as new version', 'conflict_keep' => 'Keep both',
     'conflict_skip' => 'Skip', 'apply_all' => 'Apply to the rest',
-    'preview_pending' => 'Preparing preview…', 'no_preview' => 'No preview for this file.', 'text_truncated' => 'Showing the first 1 MB.',
+    'preview_pending' => 'Preparing preview…', 'video_preparing' => 'Preparing the video for the browser…', 'video_unplayable' => 'This video can\'t be played in the browser.', 'no_preview' => 'No preview for this file.', 'text_truncated' => 'Showing the first 1 MB.',
     'share_title' => 'Share “{name}”', 'share_expiry' => 'Expires', 'share_never' => 'Never', 'share_days' => '{n} days', 'share_password' => 'Password (optional)',
     'share_allow_download' => 'Allow download', 'share_create' => 'Create link', 'share_link' => 'Link', 'share_copy' => 'Copy',
     'share_copied' => 'Link copied', 'share_once' => 'This link is shown only now; copy and keep it.', 'share_existing' => 'Active links',

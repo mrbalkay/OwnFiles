@@ -179,7 +179,7 @@ async function fill(slot, f) {
     slot.classList.add('zoom-slot');
     slot.append(img);
   } else if (k === 'video') {
-    slot.append(el('video', { src: contentUrl(f.id, true), controls: true, autoplay: true, playsinline: true }));
+    videoFill(slot, f);
   } else if (k === 'audio') {
     slot.append(el('audio', { src: contentUrl(f.id, true), controls: true, autoplay: true }));
   } else if (k === 'pdf') {
@@ -196,6 +196,26 @@ async function fill(slot, f) {
   } else {
     slot.append(msg(t('no_preview'), f));
   }
+}
+
+/**
+ * Video: nodes/{id}/video — web kopyası ya da tarayıcının oynatabildiği orijinal (200), hazırlanıyor (202, 5 sn'de bir
+ * yeniden sorulur) ya da oynatılamaz (409). Tarayıcı yine de çözemezse (error olayı) mesaj ve "İndir" gösterilir.
+ */
+async function videoFill(slot, f) {
+  if (state?.files[state.index] !== f) return;
+  const url = `/api/v1/nodes/${f.id}/video?v=${f.version ?? ''}`;
+  const r = await fetch(url, { method: 'HEAD', credentials: 'same-origin' }).catch(() => null);
+  if (state?.files[state.index] !== f) return;
+  if (r && r.status === 202) {
+    if (!slot.querySelector('.msg')) slot.replaceChildren(msg(t('video_preparing')));
+    state.timer = setTimeout(() => videoFill(slot, f), 5000);
+    return;
+  }
+  if (!r || r.status !== 200) { slot.replaceChildren(msg(t('video_unplayable'), f)); return; }
+  const v = el('video', { src: url, controls: true, autoplay: true, playsinline: true });
+  v.addEventListener('error', () => slot.replaceChildren(msg(t('video_unplayable'), f)));
+  slot.replaceChildren(v);
 }
 
 async function officePdf(slot, f, tries = 0) {
