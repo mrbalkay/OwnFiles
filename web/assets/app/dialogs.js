@@ -1,5 +1,6 @@
 // OwnFiles — iletişim kutuları ve menüler.
-import { el, t, ICONS, iconEl, fmtBytes, fmtDate, toast, errMsg, OF } from './util.js';
+import { el, t, ICONS, iconEl, fmtBytes, fmtDate, toast, errMsg, OF, can, copyText } from './util.js';
+import { avatar, colorSwatches } from './panel.js';
 import { get, post, patch, del, qs, download, contentUrl } from './api.js';
 
 /** Modal açar; build(close) içerik düğümünü döner. Promise close(değer) ile çözülür (Esc/arka plan → null). */
@@ -101,9 +102,68 @@ export function conflictBox(name, many) {
   });
 }
 
-/** Paylaşım iletişim kutusu: yeni bağlantı oluşturma ve etkin bağlantıları yönetme. */
-export function shareDialog(node) {
+const ROLES = ['viewer', 'commenter', 'editor'];
+
+/**
+ * Paylaşım iletişim kutusu (Drive gibi iki bölüm):
+ *  1) Kişi ekle — e-posta + rol, erişimi olanlar listesi (rol değiştir / çıkar; üst klasörden gelenler salt okunur)
+ *  2) Genel erişim — bağlantı oluşturma ve etkin bağlantılar.
+ */
+export function shareDialog(node, onChange) {
   return modal((close) => {
+    const manage = can(node, 'editor');
+    /* ---- kişiler */
+    const email = el('input', { type: 'email', placeholder: t('share_people_placeholder'), 'aria-label': t('share_people_placeholder'), autocomplete: 'off', autofocus: true, class: 'grow' });
+    const role = el('select', { 'aria-label': t('role') }, ...ROLES.map((r) => el('option', { value: r, selected: r === 'editor' }, t('role_' + r))));
+    const perr = el('div', { class: 'err' });
+    const members = el('ul', { class: 'members' });
+    let changed = false;
+    async function loadMembers() {
+      const r = await get(`nodes/${node.id}/members`);
+      const rows = [el('li', {}, avatar(r.owner.name), el('div', { class: 'grow m-who' }, el('b', {}, r.owner.name + (r.owner.id === OF.user.id ? ' (' + t('you') + ')' : '')), el('span', {}, r.owner.email)),
+        el('span', { class: 'm-role' }, t('role_owner')))];
+      for (const m of r.members) {
+        const me = m.user_id === OF.user.id;
+        let ctl;
+        if (m.inherited_from) {
+          ctl = el('span', { class: 'm-role' }, t('role_' + m.role), el('small', {}, t('inherited')));
+        } else if (manage) {
+          const sel = el('select', { 'aria-label': t('role') + ' ' + m.name, onchange: async () => {
+            try { await patch(`nodes/${node.id}/members/${m.user_id}`, { role: sel.value }); changed = true; toast(t('member_updated')); } catch (e) { toast(errMsg(e)); loadMembers(); }
+          } }, ...ROLES.map((x) => el('option', { value: x, selected: x === m.role }, t('role_' + x))));
+          ctl = el('span', { class: 'm-role' }, sel, el('button', { type: 'button', class: 'icon-btn', 'aria-label': t('member_remove'), title: t('member_remove'), html: ICONS.close, onclick: () => removeMember(m, me) }));
+        } else {
+          ctl = el('span', { class: 'm-role' }, t('role_' + m.role), me ? el('button', { type: 'button', class: 'btn btn-danger', onclick: () => removeMember(m, me) }, t('leave_share')) : null);
+        }
+        rows.push(el('li', {}, avatar(m.name), el('div', { class: 'grow m-who' }, el('b', {}, m.name + (me ? ' (' + t('you') + ')' : '')), el('span', {}, m.email)), ctl));
+      }
+      members.replaceChildren(...rows);
+    }
+    async function removeMember(m, me) {
+      try {
+        await del(`nodes/${node.id}/members/${m.user_id}`);
+        changed = true;
+        if (me) { toast(t('left_share')); close(); return; }
+        toast(t('member_removed'));
+        loadMembers();
+      } catch (e) { toast(errMsg(e)); }
+    }
+    const addForm = el('form', { class: 'people-add', onsubmit: async (e) => {
+      e.preventDefault();
+      perr.textContent = '';
+      const v = email.value.trim();
+      if (!v) return;
+      try {
+        await post(`nodes/${node.id}/members`, { email: v, role: role.value });
+        email.value = '';
+        changed = true;
+        toast(t('member_added'));
+        loadMembers();
+      } catch (err) { perr.textContent = err.extra?.field === 'email' ? t('error_member_owner') : errMsg(err); }
+    } }, email, role, el('button', { type: 'submit', class: 'btn btn-primary' }, t('share_add')));
+    loadMembers().catch((e) => { perr.textContent = errMsg(e); });
+
+    /* ---- genel erişim (bağlantı) */
     const exp = el('select', {}, el('option', { value: '' }, t('share_never')),
       ...[1, 7, 30, 90].map((d) => el('option', { value: d, selected: d === 7 }, t('share_days', { n: d }))));
     const pw = el('input', { type: 'password', autocomplete: 'new-password', minlength: 6 });
@@ -111,6 +171,7 @@ export function shareDialog(node) {
     const err = el('div', { class: 'err' });
     const result = el('div');
     const existing = el('ul', { class: 'vlist' });
+    const existingHead = el('h4', { hidden: true }, t('share_existing'));
     async function loadExisting() {
       const r = await get('shares' + qs({ node_id: node.id }));
       existing.replaceChildren(...r.shares.map((s) => el('li', {},
@@ -119,32 +180,44 @@ export function shareDialog(node) {
           s.has_password ? ' · ' + t('share_protected') : '', !s.allow_download ? ' · ' + t('share_no_download') : '',
           ' · ' + t('share_views', { n: s.access_count })),
         el('button', { type: 'button', class: 'btn btn-danger', onclick: async () => { await del('shares/' + s.id); toast(t('share_revoked')); loadExisting(); } }, t('share_revoke')))));
-      existing.previousSibling.hidden = r.shares.length === 0;
+      existingHead.hidden = r.shares.length === 0;
     }
     const create = el('button', { type: 'button', class: 'btn btn-primary', onclick: async () => {
       err.textContent = '';
       try {
         const r = await post('shares', { node_id: node.id, expires_in_days: exp.value ? Number(exp.value) : null, password: pw.value || null, allow_download: dl.checked });
         const inp = el('input', { type: 'text', value: r.url, readonly: true });
-        const copy = async () => { try { await navigator.clipboard.writeText(r.url); } catch { inp.select(); document.execCommand('copy'); } toast(t('share_copied')); };
+        const copy = async () => { if (!(await copyText(r.url))) inp.select(); toast(t('share_copied')); };
         result.replaceChildren(el('label', {}, t('share_link')), el('div', { class: 'linkbox' }, inp, el('button', { type: 'button', class: 'btn btn-primary', onclick: copy }, t('share_copy'))),
           el('div', { class: 'actions' }, el('a', { class: 'btn', href: 'https://wa.me/?text=' + encodeURIComponent(node.name + ' ' + r.url), target: '_blank', rel: 'noopener noreferrer' }, t('share_whatsapp'))),
           el('p', { class: 'note' }, t('share_once')));
         inp.select();
         pw.value = '';
+        changed = true;
         loadExisting();
       } catch (e) { err.textContent = e.extra?.field === 'password' ? '≥ 6' : errMsg(e); }
     } }, t('share_create'));
-    loadExisting().catch(() => {});
-    return el('div', {}, el('h2', {}, t('share_title', { name: node.name })),
-      el('label', {}, t('share_expiry')), exp, el('label', {}, t('share_password')), pw,
-      el('label', { class: 'check' }, dl, t('share_allow_download')), err,
-      el('div', { class: 'actions' }, el('button', { type: 'button', class: 'btn', onclick: () => close() }, t('close')), create),
-      result, el('h2', { style: 'margin-top:18px', hidden: true }, t('share_existing')), existing);
-  }, 'wide');
+    if (manage) loadExisting().catch(() => {});
+
+    const general = manage
+      ? el('section', { class: 'share-sec' }, el('h3', { html: ICONS.link }, t('general_access')), el('p', { class: 'note' }, t('general_access_hint')),
+        el('div', { class: 'link-opts' },
+          el('div', {}, el('label', {}, t('share_expiry')), exp), el('div', {}, el('label', {}, t('share_password')), pw)),
+        el('label', { class: 'check' }, dl, t('share_allow_download')), err,
+        el('div', { class: 'actions' }, create), result, existingHead, existing)
+      : el('section', { class: 'share-sec' }, el('h3', { html: ICONS.link }, t('general_access')), el('p', { class: 'note' }, t('general_access_viewer')));
+
+    return el('div', { class: 'share-dlg' }, el('h2', {}, t('share_title', { name: node.name })),
+      el('section', { class: 'share-sec' }, el('h3', { html: ICONS.people }, t('share_people')),
+        manage ? addForm : el('p', { class: 'note' }, t('share_people_viewer')), perr,
+        el('h4', {}, t('who_has_access')), members),
+      general,
+      el('div', { class: 'actions' }, el('button', { type: 'button', class: 'btn', onclick: () => close() }, t('done'))));
+  }, 'wide').then((v) => { onChange?.(); return v; });
 }
 
-export function versionsDialog(node, onChange) {
+/** Sürümler (W12: "Yeni sürüm yükle" düzenleyen ve üstü için). */
+export function versionsDialog(node, onChange, uploadNewVersion) {
   return modal((close) => {
     const list = el('ul', { class: 'vlist' });
     async function load() {
@@ -152,14 +225,51 @@ export function versionsDialog(node, onChange) {
       list.replaceChildren(...r.versions.map((v) => el('li', {},
         el('span', { class: 'grow' }, new Date(v.created_at).toLocaleString(OF.locale), ' · ', fmtBytes(v.size), ' ', v.is_current ? el('span', { class: 'tag' }, t('current')) : ''),
         el('button', { type: 'button', class: 'btn', onclick: () => download(`/api/v1/nodes/${node.id}/versions/${v.id}/content`) }, t('download')),
-        v.is_current ? null : el('button', { type: 'button', class: 'btn', onclick: async () => {
+        v.is_current || !can(node, 'editor') ? null : el('button', { type: 'button', class: 'btn', onclick: async () => {
           try { await post(`nodes/${node.id}/versions/${v.id}/restore`); toast(t('version_restored')); onChange?.(); load(); } catch (e) { toast(errMsg(e)); }
         } }, t('restore')))));
     }
     load().catch((e) => toast(errMsg(e)));
-    return el('div', {}, el('h2', {}, t('versions_title', { name: node.name })), list,
+    const input = el('input', { type: 'file', hidden: true, class: 'nv-input', onchange: (e) => {
+      const f = e.target.files[0];
+      e.target.value = '';
+      if (f) uploadNewVersion(node, f, () => { onChange?.(); load().catch(() => {}); });
+    } });
+    return el('div', {}, el('h2', {}, t('versions_title', { name: node.name })),
+      can(node, 'editor') && uploadNewVersion ? el('div', { class: 'nv' }, el('button', { type: 'button', class: 'btn btn-primary', html: ICONS.upload, onclick: () => input.click() }, t('upload_new_version')), el('p', { class: 'note' }, t('upload_new_version_hint')), input) : null,
+      list,
       el('div', { class: 'actions' }, el('button', { type: 'button', class: 'btn', onclick: () => close() }, t('close'))));
   }, 'wide');
+}
+
+/** Klasör rengi iletişim kutusu (W5). Seçilen renk ya da null ('none'); vazgeçince undefined. */
+export function colorDialog(node) {
+  return modal((close) => el('div', {}, el('h2', {}, t('folder_color')), colorSwatches(node, (c) => close(c ?? 'none')),
+    el('div', { class: 'actions' }, el('button', { type: 'button', class: 'btn', onclick: () => close(null) }, t('cancel')))));
+}
+
+/** Açıklama düzenleme (W5). */
+export function descriptionDialog(node) {
+  return modal((close) => {
+    const ta = el('textarea', { rows: 5, maxlength: 1000, autofocus: true, 'aria-label': t('description') });
+    ta.value = node.description || '';
+    return el('form', { onsubmit: (e) => { e.preventDefault(); close({ value: ta.value }); } }, el('h2', {}, t('description')), ta,
+      el('p', { class: 'note' }, t('description_limit')),
+      el('div', { class: 'actions' }, el('button', { type: 'button', class: 'btn', onclick: () => close(null) }, t('cancel')), el('button', { type: 'submit', class: 'btn btn-primary' }, t('save'))));
+  });
+}
+
+/** Klavye kısayolları (W11, "?"). */
+export const SHORTCUTS = [
+  ['/', 'kb_search'], ['Shift + F', 'kb_new_folder'], ['U', 'kb_upload'], ['I', 'kb_upload_folder'], ['Shift + T', 'kb_new_text'],
+  ['S', 'kb_star'], ['N', 'kb_rename'], ['Z', 'kb_move'], ['Shift + Z', 'kb_shortcut'], ['Delete', 'kb_trash'],
+  ['Ctrl + C', 'kb_copy'], ['Ctrl + V', 'kb_paste'], ['Ctrl + A', 'kb_select_all'], ['↑ ↓', 'kb_navigate'], ['Enter', 'kb_open'],
+  ['D', 'kb_details'], ['Esc', 'kb_clear'], ['?', 'kb_help'],
+];
+export function helpDialog() {
+  return modal((close) => el('div', { class: 'kb-help' }, el('h2', {}, t('kb_title')),
+    el('table', { class: 'kb' }, el('tbody', {}, ...SHORTCUTS.map(([k, label]) => el('tr', {}, el('td', {}, ...k.split(' ').map((p) => (p === '+' ? ' + ' : el('kbd', {}, p)))), el('td', {}, t(label)))))),
+    el('div', { class: 'actions' }, el('button', { type: 'button', class: 'btn btn-primary', autofocus: true, onclick: () => close() }, t('close')))), 'wide');
 }
 
 export { contentUrl };

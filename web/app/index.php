@@ -38,7 +38,7 @@ $initial = mb_strtoupper(mb_substr((string) $user['name'], 0, 1));
     <div class="me">
       <div class="me-name"><span class="me-avatar" aria-hidden="true"><?= e($initial) ?></span><span><?= e($user['name']) ?></span></div>
       <div class="me-bar" id="usageBar" aria-hidden="true"><i></i></div>
-      <div class="me-usage" id="usage"></div>
+      <a class="me-usage" id="usage" href="#/storage"></a>
       <div class="me-links">
         <?php if ((int) $user['is_admin']): ?><a href="/admin/"><?= e(t('app.admin')) ?></a><?php endif; ?>
         <form method="post" action="/logout.php"><?= csrf_field() ?><button type="submit" class="linklike"><?= e(t('auth.logout')) ?></button></form>
@@ -51,12 +51,19 @@ $initial = mb_strtoupper(mb_substr((string) $user['name'], 0, 1));
       <button class="icon-btn menu-btn" id="menuBtn" type="button" aria-label="<?= e(t('app.menu')) ?>"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
       <form class="search" id="searchForm" role="search">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
-        <input type="search" id="searchInput" placeholder="<?= e(t('app.search_placeholder')) ?>" aria-label="<?= e(t('app.search')) ?>" autocomplete="off">
+        <input type="search" id="searchInput" placeholder="<?= e(t('app.search_placeholder')) ?>" aria-label="<?= e(t('app.search')) ?>" autocomplete="off" role="combobox" aria-controls="suggest" aria-expanded="false" enterkeyhint="search">
+        <button class="icon-btn filter-btn" id="filterBtn" type="button" aria-label="<?= e(t('app.filters')) ?>" title="<?= e(t('app.filters')) ?>"></button>
+        <div class="suggest" id="suggest" role="listbox" hidden></div>
       </form>
-      <button class="icon-btn" id="viewToggle" type="button" aria-label="<?= e(t('app.toggle_view')) ?>"></button>
+      <button class="icon-btn" id="viewToggle" type="button" aria-label="<?= e(t('app.toggle_view')) ?>" title="<?= e(t('app.toggle_view')) ?>"></button>
+      <button class="icon-btn" id="infoBtn" type="button" aria-label="<?= e(t('app.details_show')) ?>" title="<?= e(t('app.details_show')) ?>" aria-pressed="false"></button>
+      <button class="icon-btn help-btn" id="helpBtn" type="button" aria-label="<?= e(t('app.kb_title')) ?>" title="<?= e(t('app.kb_title')) ?> (?)"></button>
     </header>
     <div class="selbar" id="selbar" hidden></div>
-    <main class="view" id="view" tabindex="-1"></main>
+    <div class="content">
+      <main class="view" id="view" tabindex="-1"></main>
+      <aside class="details" id="details" aria-label="<?= e(t('app.tab_details')) ?>" hidden></aside>
+    </div>
   </div>
 </div>
 <input type="file" id="fileInput" multiple hidden>

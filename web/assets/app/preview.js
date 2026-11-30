@@ -1,12 +1,15 @@
 // OwnFiles — dosya görüntüleyici (resim, video, ses, PDF, Office → PDF, metin). Ok tuşlarıyla önceki/sonraki.
-import { el, t, ICONS, kindOf, fmtBytes } from './util.js';
+// W10: resimde yakınlaştırma, tam ekran, yazdırma; W3: yan panelde yorumlar ve ayrıntılar.
+import { el, t, ICONS, kindOf, fmtBytes, can, isTextDoc } from './util.js';
 import { contentUrl, download, ApiError } from './api.js';
+import { tabbedPanel } from './panel.js';
 
 let state = null;
 
-export function openViewer(files, index, actions) {
+/** actions: {share(f), edit(f), onChange()} ; opts.side: 'comments' | 'details' ile yan panel açık başlar. */
+export function openViewer(files, index, actions, opts = {}) {
   closeViewer();
-  state = { files, index, actions, timer: null };
+  state = { files, index, actions, timer: null, zoom: 1, side: opts.side || null };
   const root = el('div', { class: 'viewer', role: 'dialog', 'aria-modal': 'true' });
   state.root = root;
   document.body.append(root);
@@ -17,6 +20,7 @@ export function openViewer(files, index, actions) {
 export function closeViewer() {
   if (!state) return;
   clearTimeout(state.timer);
+  if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
   state.root.remove();
   document.removeEventListener('keydown', onKey, true);
   state = null;
@@ -24,37 +28,101 @@ export function closeViewer() {
 
 function onKey(e) {
   if (!state) return;
+  if (e.target.closest?.('textarea, input, select')) { if (e.key === 'Escape') e.target.blur(); return; }
+  if (document.querySelector('.modal-back')) return;
   if (e.key === 'Escape') { e.stopPropagation(); closeViewer(); }
   else if (e.key === 'ArrowRight') step(1);
   else if (e.key === 'ArrowLeft') step(-1);
+  else if (e.key === '+' || e.key === '=') zoom(1.25);
+  else if (e.key === '-') zoom(0.8);
+  else if (e.key === '0') zoom(0);
 }
 
 function step(d) {
   const n = state.index + d;
   if (n < 0 || n >= state.files.length) return;
   state.index = n;
+  state.zoom = 1;
   render();
 }
 
 const btn = (icon, label, fn, cls = '') => el('button', { type: 'button', class: 'icon-btn ' + cls, 'aria-label': label, title: label, html: ICONS[icon], onclick: fn });
 
+function toggleSide(which) {
+  state.side = state.side === which ? null : which;
+  renderSide();
+}
+
+function renderSide() {
+  const f = state.files[state.index];
+  const side = state.root.querySelector('.viewer-side');
+  state.root.querySelectorAll('[data-side]').forEach((b) => b.classList.toggle('on', b.dataset.side === state.side));
+  if (!state.side) { side.hidden = true; side.replaceChildren(); return; }
+  side.hidden = false;
+  const box = el('div', { class: 'side-in' });
+  side.replaceChildren(el('div', { class: 'side-top' }, btn('close', t('close'), () => { state.side = null; renderSide(); })), box);
+  tabbedPanel(box, f, ['comments', 'details'], { active: state.side, onChange: () => state.actions.onChange?.(), onShare: (n) => state.actions.share(n) });
+}
+
+function zoom(factor) {
+  const img = state?.root.querySelector('.viewer-body img.zoomable');
+  if (!img) return;
+  state.zoom = factor === 0 ? 1 : Math.min(8, Math.max(0.25, state.zoom * factor));
+  applyZoom(img);
+}
+
+function applyZoom(img) {
+  const slot = img.parentElement;
+  if (!img.naturalWidth || !slot) return;
+  const fit = Math.min(slot.clientWidth / img.naturalWidth, slot.clientHeight / img.naturalHeight, 1);
+  img.style.width = Math.round(img.naturalWidth * fit * state.zoom) + 'px';
+  img.style.height = 'auto';
+  const label = state.root.querySelector('.zoom-level');
+  if (label) label.textContent = Math.round(state.zoom * 100) + '%';
+}
+
+function printFile(f) {
+  const k = kindOf(f);
+  const src = (k === 'doc' || k === 'sheet' || k === 'slide') ? `/api/v1/nodes/${f.id}/pdf` : contentUrl(f.id, true);
+  const fr = el('iframe', { class: 'print-frame', title: 'print', src, style: 'position:fixed;width:0;height:0;border:0;right:0;bottom:0' });
+  fr.addEventListener('load', () => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch { window.open(src, '_blank', 'noopener'); } setTimeout(() => fr.remove(), 60000); });
+  document.body.append(fr);
+}
+
+function fullscreen() {
+  if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+  else state.root.requestFullscreen?.().catch(() => {});
+}
+
 function render() {
   clearTimeout(state.timer);
   const f = state.files[state.index];
+  const k = kindOf(f);
   const body = el('div', { class: 'viewer-body' });
+  const printable = ['pdf', 'image', 'text', 'doc', 'sheet', 'slide'].includes(k);
   const bar = el('div', { class: 'viewer-bar' },
     btn('close', t('close'), closeViewer),
-    el('div', { class: 'title' }, f.name, el('span', { style: 'font-weight:400;opacity:.7' }, '  ' + fmtBytes(f.size))),
-    btn('share', t('share'), () => state.actions.share(f)),
+    el('div', { class: 'title' }, f.name, el('span', { class: 'v-size' }, '  ' + fmtBytes(f.size))),
+    k === 'image' ? el('span', { class: 'zoom-ctl' }, btn('zoomOut', t('zoom_out'), () => zoom(0.8)), el('button', { type: 'button', class: 'zoom-level', title: t('zoom_reset'), onclick: () => zoom(0) }, '100%'), btn('zoomIn', t('zoom_in'), () => zoom(1.25))) : null,
+    isTextDoc(f) && can(f, 'editor') && state.actions.edit ? btn('edit', t('edit_text'), () => { const a = state.actions; closeViewer(); a.edit(f); }, 'v-edit') : null,
+    btn('fullscreen', t('fullscreen'), fullscreen, 'v-full'),
+    printable ? btn('print', t('print'), () => printFile(f), 'v-print') : null,
+    can(f, 'editor') ? btn('share', t('share'), () => state.actions.share(f), 'v-share') : null,
+    btn('comment', t('tab_comments'), () => toggleSide('comments'), 'v-comments'),
+    btn('info', t('tab_details'), () => toggleSide('details'), 'v-info'),
     btn('download', t('download'), () => download(contentUrl(f.id))));
+  bar.querySelector('.v-comments').dataset.side = 'comments';
+  bar.querySelector('.v-info').dataset.side = 'details';
   if (state.files.length > 1) {
     if (state.index > 0) body.append(btn('left', '←', () => step(-1), 'viewer-nav prev'));
     if (state.index < state.files.length - 1) body.append(btn('right', '→', () => step(1), 'viewer-nav next'));
   }
-  const slot = el('div', { style: 'width:100%;height:100%;display:flex;align-items:center;justify-content:center;min-height:0' });
+  const slot = el('div', { class: 'viewer-slot' });
   body.prepend(slot);
-  state.root.replaceChildren(bar, body);
+  const main = el('div', { class: 'viewer-main' }, body, el('aside', { class: 'viewer-side', hidden: true }));
+  state.root.replaceChildren(bar, main);
   fill(slot, f);
+  renderSide();
 }
 
 const msg = (text, withDownload = null) => el('div', { class: 'msg' }, el('p', {}, text),
@@ -62,9 +130,14 @@ const msg = (text, withDownload = null) => el('div', { class: 'msg' }, el('p', {
 
 async function fill(slot, f) {
   const k = kindOf(f);
-  const heic = /image\/hei[cf]/.test(f.mime);
+  const heic = /image\/hei[cf]/.test(f.mime || '');
   if (k === 'image' && f.mime !== 'image/svg+xml' && !(heic && f.has_preview === false)) {
-    slot.append(el('img', { src: heic ? `/api/v1/nodes/${f.id}/thumb?v=${f.version}` : contentUrl(f.id, true), alt: f.name }));
+    const img = el('img', { class: 'zoomable', src: heic ? `/api/v1/nodes/${f.id}/thumb?v=${f.version}` : contentUrl(f.id, true), alt: f.name });
+    img.addEventListener('load', () => applyZoom(img));
+    img.addEventListener('dblclick', () => zoom(state.zoom > 1 ? 0 : 2));
+    slot.addEventListener('wheel', (e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoom(e.deltaY < 0 ? 1.1 : 0.9); } }, { passive: false });
+    slot.classList.add('zoom-slot');
+    slot.append(img);
   } else if (k === 'video') {
     slot.append(el('video', { src: contentUrl(f.id, true), controls: true, autoplay: true, playsinline: true }));
   } else if (k === 'audio') {

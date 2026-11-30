@@ -52,7 +52,7 @@ export function toast(msg, action = null, ms = 10000) {
 }
 
 export function errMsg(e) {
-  const map = { name_exists: 'error_name_exists', invalid_name: 'error_invalid_name', quota_exceeded: 'error_quota', version_conflict: 'error_conflict', invalid_parent: 'error_invalid_parent', network: 'error_network', zip_too_large: 'error_zip_too_large' };
+  const map = { forbidden: 'error_forbidden', not_found: 'error_not_found', user_not_found: 'error_user_not_found', not_text: 'error_not_text', name_exists: 'error_name_exists', invalid_name: 'error_invalid_name', quota_exceeded: 'error_quota', version_conflict: 'error_conflict', invalid_parent: 'error_invalid_parent', network: 'error_network', zip_too_large: 'error_zip_too_large' };
   const k = map[e?.code] || map[e?.message] || (e?.code === 'validation_failed' && e?.extra?.field === 'name' ? 'error_invalid_name' : null);
   return k ? t(k) : (e?.message || t('error'));
 }
@@ -91,13 +91,34 @@ export const ICONS = {
   grid: P('<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>'),
   listIco: P('<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>'),
   plus: P('<path d="M12 5v14M5 12h14"/>'),
+  people: P('<circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><circle cx="17" cy="9" r="2.4"/><path d="M16.5 13.6c2.6.2 4.5 2 4.5 4.9"/>'),
+  info: P('<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/>'),
+  shortcut: P('<path d="M7 3h7l5 5v13H7z"/><path d="M10 16v-2.5a2.5 2.5 0 0 1 2.5-2.5H15m-2-2 2 2-2 2"/>'),
+  shortcutBadge: P('<circle cx="12" cy="12" r="10" fill="#fff" stroke="none"/><path d="M8 16v-3a3 3 0 0 1 3-3h5m-2.5-2.5L16 10l-2.5 2.5" stroke="#3a4256" stroke-width="2.2"/>'),
+  comment: P('<path d="M4 5h16v11H9l-5 4z"/>'),
+  storage: P('<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>'),
+  homeIco: P('<path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z"/>'),
+  newText: P('<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h4"/>'),
+  zoomIn: P('<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4M8 11h6M11 8v6"/>'),
+  zoomOut: P('<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4M8 11h6"/>'),
+  fullscreen: P('<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>'),
+  print: P('<path d="M7 9V4h10v5M7 17H4v-7h16v7h-3"/><rect x="7" y="14" width="10" height="6"/>'),
+  palette: P('<path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.8-.8 1.8-1.7 0-1.3-1.1-1.6-1.1-2.8 0-.9.7-1.5 1.6-1.5H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="11" r="1.2" fill="currentColor"/><circle cx="10.5" cy="7.5" r="1.2" fill="currentColor"/><circle cx="15" cy="8" r="1.2" fill="currentColor"/>'),
+  keyboard: P('<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/>'),
+  edit: P('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>'),
+  duplicate: P('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3M14 11v6M11 14h6"/>'),
+  filter: P('<path d="M4 6h16M7 12h10M10 18h4"/>'),
+  check: P('<path d="m5 12 5 5 9-10"/>'),
+  back: P('<path d="M19 12H5m6-6-6 6 6 6"/>'),
+  leave: P('<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>'),
   newFolder: P('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10v6M9 13h6"/>'),
 };
 
 /** Dosya türü → simge adı ve rengi. */
 export function kindOf(node) {
   if (node.kind === 'folder') return 'folder';
-  const m = node.mime || '', ext = (node.name.split('.').pop() || '').toLowerCase();
+  if (node.kind === 'shortcut') return 'shortcut';
+  const m = node.mime || '', ext = ((node.name || '').split('.').pop() || '').toLowerCase();
   if (m.startsWith('image/')) return 'image';
   if (m.startsWith('video/')) return 'video';
   if (m.startsWith('audio/')) return 'audio';
@@ -110,16 +131,50 @@ export function kindOf(node) {
   return 'file';
 }
 
+/** Simge rengi: klasör rengi (sabit listeden) ya da türün rengi. */
+export function iconColor(node) {
+  const k = kindOf(node);
+  if (k === 'folder' && node.color && FOLDER_COLORS.includes(node.color)) return node.color;
+  return `var(--i-${k === 'file' ? 'text' : k})`;
+}
+
 export function iconEl(node, withThumb = true) {
   const k = kindOf(node);
-  const box = el('span', { class: 'ficon' });
+  const box = el('span', { class: 'ficon' + (k === 'shortcut' ? ' is-shortcut' : '') });
   if (withThumb && node.has_preview) {
     box.append(el('img', { src: `/api/v1/nodes/${node.id}/thumb?v=${node.version}`, alt: '', loading: 'lazy' }));
   } else {
     box.innerHTML = ICONS[k === 'file' ? 'file' : k] || ICONS.file;
-    box.style.color = `var(--i-${k === 'file' ? 'text' : k})`;
+    box.style.color = iconColor(node);
   }
+  if (k === 'shortcut') box.append(el('span', { class: 'sc-badge', html: ICONS.shortcutBadge }));
   return box;
+}
+
+/** Sunucunun kabul ettiği 12 klasör rengi (docs/ARCHITECTURE.md). */
+export const FOLDER_COLORS = ['#ac725e', '#f83a22', '#ff7537', '#fad165', '#16a765', '#7bd148', '#42d692', '#9fe1e7', '#4986e7', '#9a9cff', '#cd74e6', '#c2c2c2'];
+
+const RANK = { viewer: 1, commenter: 2, editor: 3, owner: 4 };
+/** Düğümde en az şu rol var mı? (access yoksa sahip sayılır) */
+export function can(node, role) { return (RANK[node?.access || 'owner'] || 0) >= RANK[role]; }
+/** Birden çok düğümde en düşük rolle karşılaştırır. */
+export function canAll(nodes, role) { return nodes.length > 0 && nodes.every((n) => can(n, role)); }
+
+/** Metin belgesi olarak tarayıcıda düzenlenebilir mi (sunucu: .txt/.md ≤ 5 MB). */
+export function isTextDoc(node) { return node.kind === 'file' && /\.(txt|md)$/i.test(node.name) && node.size <= 5 * 1024 * 1024; }
+
+export function ownerLabel(node) { return !node.owner || node.access === 'owner' || node.owner.id === OF.user.id ? t('owner_me') : node.owner.name; }
+
+export async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* yedek yol */ }
+  const ta = el('textarea', { style: 'position:fixed;opacity:0;left:-9999px' });
+  ta.value = text;
+  document.body.append(ta);
+  ta.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch { ok = false; }
+  ta.remove();
+  return ok;
 }
 
 export function store(key, val) {

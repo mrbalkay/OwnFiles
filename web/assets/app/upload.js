@@ -14,7 +14,7 @@ const AUTO_CLOSE_MS = 5000;
 
 export function setUploadDoneHandler(fn) { onDone = fn; }
 
-/** items: [{file, parentId, relPath, onConflict}] */
+/** items: [{file, parentId, relPath, onConflict, targetNodeId?, onFinish?}] — targetNodeId: o dosyaya yeni sürüm (W12). */
 export function enqueue(items) {
   for (const it of items) {
     const row = el('li', {}, el('div', { class: 'u-name' }, el('span', {}, it.relPath ? it.relPath + '/' + it.file.name : it.file.name), el('span', { class: 'u-state' }, t('hashing'))),
@@ -84,7 +84,7 @@ async function upload(it) {
   const f = it.file;
   const hash = await sha256(f).catch(() => null);
   setState(it, t('uploading'), '', 0);
-  const start = await post('uploads', { filename: f.name, size: f.size, parent_id: it.parentId || 'root', sha256: hash, relative_path: it.relPath || null, on_conflict: it.onConflict || 'version' });
+  const start = await post('uploads', { filename: f.name, size: f.size, parent_id: it.parentId || 'root', sha256: hash, relative_path: it.relPath || null, on_conflict: it.onConflict || 'version', target_node_id: it.targetNodeId || null });
   if (start.id === null) return finished(it, start.complete);
   const chunk = start.chunk_size || OF.chunk;
   let offset = start.received || 0;
@@ -113,6 +113,7 @@ async function upload(it) {
 function finished(it, res) {
   doneCount++;
   setState(it, res.status === 'unchanged' ? t('upload_done') + ' (=)' : t('upload_done'), 'ok', 100);
+  try { it.onFinish?.(res); } catch { /* yok say */ }
 }
 
 /** Bırakılan öğeleri (klasörler dahil) dosya listesine çevirir: [{file, relPath}] */
