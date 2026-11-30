@@ -57,17 +57,17 @@ function upload_start(int $userId, array $b, string $source): array
     }
     $rel = upload_clean_relpath(isset($b['relative_path']) ? (string) $b['relative_path'] : null);
     $parentId = isset($b['parent_id']) && $b['parent_id'] !== '' && $b['parent_id'] !== 'root' ? (string) $b['parent_id'] : null;
-    node_folder($userId, $parentId);
+    $owner = folder_owner($userId, node_folder($userId, $parentId, 'editor'));
     $onConflict = (string) ($b['on_conflict'] ?? 'version');
     if (!in_array($onConflict, ['version', 'keep_both', 'fail'], true)) {
         throw new ValidationError('invalid_on_conflict', 'on_conflict');
     }
     $target = isset($b['target_node_id']) && $b['target_node_id'] !== '' ? (string) $b['target_node_id'] : null;
     if ($target !== null) {
-        node_get($userId, $target);
+        $owner = (int) node_access($userId, $target, 'editor')['user_id'];
     }
     $ifVersion = isset($b['if_version']) && $b['if_version'] !== null ? (int) $b['if_version'] : null;
-    quota_check($userId, $size);
+    quota_check($owner, $size); // paylaşılan klasörde sahibin kotası
 
     // Anında yükleme: yalnız kullanıcının KENDİ sürümlerinde bu içerik varsa (başkasının içeriğine özetle erişilemez).
     if ($sha !== null && db_val('SELECT 1 FROM file_versions v JOIN nodes n ON n.id = v.node_id WHERE n.user_id = ? AND v.blob_sha256 = ? AND v.size = ? LIMIT 1', [$userId, $sha, $size]) && is_file(blob_path($sha))) {
@@ -155,7 +155,9 @@ function upload_complete(string $id, int $userId): array
         throw new ApiError(422, 'checksum_mismatch', 'Dosya özeti tutmuyor; yükleme baştan yapılmalı.');
     }
     try {
-        quota_check($userId, (int) $row['size']);
+        $owner = $row['target_node_id'] !== null ? (int) node_access($userId, $row['target_node_id'], 'editor')['user_id']
+            : folder_owner($userId, node_folder($userId, $row['parent_id'], 'editor'));
+        quota_check($owner, (int) $row['size']);
         $parent = $row['relative_path'] !== null ? folder_ensure_path($userId, $row['parent_id'], $row['relative_path']) : $row['parent_id'];
         blob_put($file, $sha, true, true);
         return file_put($userId, $parent, $row['filename'], $sha, (int) $row['size'], $row['source'], $row['on_conflict'],

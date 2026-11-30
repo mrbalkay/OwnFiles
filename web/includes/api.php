@@ -96,7 +96,6 @@ function api_routes(?array $user, array $body, array $query, $stream): array
         ['GET', "#^/v1/nodes/$uuid/versions/(\d+)/content$#", fn($m) => api_node_content(api_need_user($user), $m[1], (int) $m[2], false)],
         // Listeler
         ['GET', '#^/v1/search$#', fn() => api_search(api_need_user($user), $query)],
-        ['GET', '#^/v1/starred$#', fn() => api_nodes_out(db_all(NODE_SELECT . ' WHERE n.user_id = ? AND n.is_starred = 1 AND n.trashed_at IS NULL ORDER BY n.kind = \'folder\' DESC, n.name', [api_uid($user)]))],
         ['GET', '#^/v1/recent$#', fn() => api_nodes_out(db_all(NODE_SELECT . ' WHERE n.user_id = ? AND n.kind = \'file\' AND n.trashed_at IS NULL ORDER BY n.updated_at DESC LIMIT 100', [api_uid($user)]))],
         ['GET', '#^/v1/trash$#', fn() => api_nodes_out(trash_list(api_uid($user)))],
         ['POST', '#^/v1/trash/empty$#', fn() => api_ok(['purged' => trash_empty(api_uid($user))])],
@@ -111,6 +110,9 @@ function api_routes(?array $user, array $body, array $query, $stream): array
         ['PUT', "#^/v1/uploads/$uuid$#", fn($m) => api_upload_chunk(api_need_user($user), $m[1], $query, $stream)],
         ['POST', "#^/v1/uploads/$uuid/complete$#", fn($m) => api_ok(upload_complete($m[1], api_uid($user)))],
     ];
+    if (function_exists('api_drive_routes')) {
+        $routes = array_merge($routes, api_drive_routes($user, $body, $query, $uuid));
+    }
     if (function_exists('api_share_routes')) {
         $routes = array_merge($routes, api_share_routes($user, $body, $query, $uuid));
     }
@@ -220,7 +222,7 @@ function api_node_patch(array $user, string $id, array $b): array
     $u = (int) $user['id'];
     $ifv = isset($b['if_version']) && $b['if_version'] !== null ? (int) $b['if_version'] : null;
     return api_ok(['node' => node_json(of_tx(function () use ($u, $id, $b, $ifv) {
-        tree_lock($u);
+        tree_lock_node($u, $id);
         $n = node_get($u, $id);
         if (isset($b['name']) && $b['name'] !== $n['name']) {
             $n = node_rename($u, $id, (string) $b['name'], $ifv);

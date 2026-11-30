@@ -64,33 +64,35 @@ function share_options(array $o): array
     return [$exp, $pw, $dl];
 }
 
+/** Bağlantı oluşturur: sahip ya da düzenleyen. Satırın user_id'si düğümün sahibi, created_by oluşturan. */
 function share_create(int $u, string $nodeId, array $o): array
 {
-    $node = node_get($u, $nodeId);
+    $node = node_access($u, $nodeId, 'editor');
     [$exp, $pw, $dl] = share_options($o);
     $token = share_token_new();
-    db_exec('INSERT INTO shares (user_id, node_id, token_hash, password_hash, expires_at, allow_download, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', [
-        $u, $node['id'], hash('sha256', $token), $pw ?: null, $exp ?: null, $dl ?? 1, now_utc(),
+    db_exec('INSERT INTO shares (user_id, created_by, node_id, token_hash, password_hash, expires_at, allow_download, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [
+        (int) $node['user_id'], $u, $node['id'], hash('sha256', $token), $pw ?: null, $exp ?: null, $dl ?? 1, now_utc(),
     ]);
     $id = (int) db()->lastInsertId();
     audit($u, 'share_create', $node['name'] . ' #' . $id);
+    activity_log($node['id'], $u, 'share', 'link');
     return ['share' => share_json(share_row($u, $id)), 'url' => share_base_url() . '/f/' . $token];
 }
 
 function share_row(int $u, int $id): array
 {
-    $s = db_row('SELECT * FROM shares WHERE id = ? AND user_id = ?', [$id, $u]);
+    $s = db_row('SELECT * FROM shares WHERE id = ? AND (user_id = ? OR created_by = ?)', [$id, $u, $u]);
     if ($s === null) {
         node_not_found();
     }
     return $s;
 }
 
-/** Etkin (iptal edilmemiş) paylaşımlar; $nodeId verilirse yalnız o düğümünkiler. */
+/** Etkin (iptal edilmemiş) paylaşımlar (sahibi ya da oluşturanı olduğum); $nodeId verilirse yalnız o düğümünkiler. */
 function share_list(int $u, ?string $nodeId): array
 {
-    $sql = 'SELECT * FROM shares WHERE user_id = ? AND revoked_at IS NULL';
-    $args = [$u];
+    $sql = 'SELECT * FROM shares WHERE (user_id = ? OR created_by = ?) AND revoked_at IS NULL';
+    $args = [$u, $u];
     if ($nodeId !== null) {
         $sql .= ' AND node_id = ?';
         $args[] = $nodeId;

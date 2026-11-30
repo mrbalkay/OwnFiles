@@ -31,24 +31,29 @@ function mime_for(string $name, ?string $sniffed = null): string
     return MIME_BY_EXT[$ext] ?? ($sniffed ?: 'application/octet-stream');
 }
 
-/** Yeni dosya düğümü + ilk sürüm. */
-function file_create_node(int $u, ?string $parentId, string $name, string $sha, int $size, string $source): string
+/** Yeni dosya düğümü + ilk sürüm. $o = sahip (kota), $actor = yükleyen (varsayılan sahip). */
+function file_create_node(int $o, ?string $parentId, string $name, string $sha, int $size, string $source, ?int $actor = null): string
 {
-    $id = node_insert($u, $parentId, 'file', $name, $size, mime_for($name));
-    db_exec('INSERT INTO file_versions (node_id, blob_sha256, size, created_at, created_by, source) VALUES (?, ?, ?, ?, ?, ?)', [$id, $sha, $size, now_utc(), $u, $source]);
+    $actor ??= $o;
+    $id = node_insert($o, $parentId, 'file', $name, $size, mime_for($name), $actor);
+    db_exec('INSERT INTO file_versions (node_id, blob_sha256, size, created_at, created_by, source) VALUES (?, ?, ?, ?, ?, ?)', [$id, $sha, $size, now_utc(), $actor, $source]);
     db_exec('UPDATE nodes SET current_version_id = ? WHERE id = ?', [(int) db()->lastInsertId(), $id]);
-    quota_add($u, $size);
-    change_record($u, $id, 'create');
+    quota_add($o, $size);
+    change_record($o, $id, 'create');
+    activity_log($id, $actor, 'create');
     return $id;
 }
 
-/** Var olan dosyaya yeni sürüm ekler. */
-function file_add_version(int $u, array $node, string $sha, int $size, string $source): array
+/** Var olan dosyaya yeni sürüm ekler. $o = sahip (kota), $actor = yazan. */
+function file_add_version(int $o, array $node, string $sha, int $size, string $source, ?int $actor = null): array
 {
-    db_exec('INSERT INTO file_versions (node_id, blob_sha256, size, created_at, created_by, source) VALUES (?, ?, ?, ?, ?, ?)', [$node['id'], $sha, $size, now_utc(), $u, $source]);
+    $actor ??= $o;
+    db_exec('INSERT INTO file_versions (node_id, blob_sha256, size, created_at, created_by, source) VALUES (?, ?, ?, ?, ?, ?)', [$node['id'], $sha, $size, now_utc(), $actor, $source]);
     $vid = (int) db()->lastInsertId();
-    quota_add($u, $size);
-    return node_update($u, $node, ['current_version_id' => $vid, 'size' => $size, 'mime' => mime_for($node['name'])], 'update');
+    quota_add($o, $size);
+    $r = node_update($o, $node, ['current_version_id' => $vid, 'size' => $size, 'mime' => mime_for($node['name'])], 'update');
+    activity_log($node['id'], $actor, 'upload', $source === 'restore' ? 'restore' : null);
+    return $r;
 }
 
 /** "ad (2).uz", "ad (3).uz"… içinden boş olan ilk ad. */
@@ -75,31 +80,37 @@ function file_put(int $u, ?string $parentId, string $name, string $sha256, int $
             throw new ValidationError('invalid_on_conflict', 'on_conflict');
         }
         $res = of_tx(function () use ($u, $parentId, $name, $sha256, $size, $source, $onConflict, $targetNodeId, $ifVersion) {
-            tree_lock($u);
+            tree_lock_node($u, $targetNodeId ?? $parentId);
             if ($targetNodeId !== null) {
-                $node = node_get($u, $targetNodeId);
+                $node = node_access($u, $targetNodeId, 'editor');
                 if ($node['kind'] !== 'file') {
                     node_not_found();
                 }
+                $o = (int) $node['user_id'];
                 if ($ifVersion !== null && $ifVersion !== (int) $node['version']) {
                     $label = t('files.conflict_suffix', ['date' => gmdate('Y-m-d H.i')]);
-                    $cname = name_free_variant($u, $node['parent_id'], $node['name'], $label);
-                    return ['conflict_copy', file_create_node($u, $node['parent_id'], $cname, $sha256, $size, $source)];
+                    $cname = name_free_variant($o, $node['parent_id'], $node['name'], $label);
+                    quota_check($o, $size);
+                    return ['conflict_copy', file_create_node($o, $node['parent_id'], $cname, $sha256, $size, $source, $u)];
                 }
-                return file_version_or_same($u, $node, $sha256, $size, $source);
+                return file_version_or_same($o, $node, $sha256, $size, $source, $u);
             }
-            $parent = node_folder($u, $parentId)['id'] ?? null;
-            $existing = db_row(NODE_SELECT . ' WHERE n.user_id = ? AND n.live_key = ?', [$u, ($parent ?? 'root') . '/' . name_key($name)]);
+            $folder = node_folder($u, $parentId, 'editor');
+            $o = folder_owner($u, $folder);
+            $parent = $folder['id'] ?? null;
+            $existing = db_row(NODE_SELECT . ' WHERE n.user_id = ? AND n.live_key = ?', [$o, ($parent ?? 'root') . '/' . name_key($name)]);
             if ($existing === null) {
-                return ['created', file_create_node($u, $parent, $name, $sha256, $size, $source)];
+                quota_check($o, $size);
+                return ['created', file_create_node($o, $parent, $name, $sha256, $size, $source, $u)];
             }
             if ($onConflict === 'keep_both') {
-                return ['renamed', file_create_node($u, $parent, name_free_numbered($u, $parent, $name), $sha256, $size, $source)];
+                quota_check($o, $size);
+                return ['renamed', file_create_node($o, $parent, name_free_numbered($o, $parent, $name), $sha256, $size, $source, $u)];
             }
             if ($onConflict === 'fail' || $existing['kind'] !== 'file') {
-                name_exists_error($u, $parent, $name);
+                name_exists_error($o, $parent, $name);
             }
-            return file_version_or_same($u, $existing, $sha256, $size, $source);
+            return file_version_or_same($o, node_annotate($u, $existing), $sha256, $size, $source, $u);
         });
     } catch (Throwable $e) {
         blob_release($sha256);
@@ -114,13 +125,13 @@ function file_put(int $u, ?string $parentId, string $name, string $sha256, int $
     return ['status' => $status, 'node' => node_json(node_get($u, $id))];
 }
 
-function file_version_or_same(int $u, array $node, string $sha, int $size, string $source): array
+function file_version_or_same(int $o, array $node, string $sha, int $size, string $source, ?int $actor = null): array
 {
     if (($node['blob_sha256'] ?? null) === $sha) {
         return ['unchanged', $node['id']];
     }
-    quota_check($u, $size);
-    file_add_version($u, $node, $sha, $size, $source);
+    quota_check($o, $size);
+    file_add_version($o, $node, $sha, $size, $source, $actor);
     return ['versioned', $node['id']];
 }
 
@@ -149,14 +160,15 @@ function version_restore(int $u, string $nodeId, int $versionId): array
 {
     $v = file_version_row($u, $nodeId, $versionId);
     return of_tx(function () use ($u, $nodeId, $v) {
-        tree_lock($u);
-        $node = node_get($u, $nodeId);
+        tree_lock_node($u, $nodeId);
+        $node = node_access($u, $nodeId, 'editor');
+        $o = (int) $node['user_id'];
         if ((int) $node['current_version_id'] === (int) $v['id']) {
             return node_json($node);
         }
-        quota_check($u, (int) $v['size']);
+        quota_check($o, (int) $v['size']);
         blob_ref($v['blob_sha256']);
-        return node_json(file_add_version($u, $node, $v['blob_sha256'], (int) $v['size'], 'restore'));
+        return node_json(file_add_version($o, $node, $v['blob_sha256'], (int) $v['size'], 'restore', $u));
     });
 }
 
