@@ -31,6 +31,7 @@ web/                  document root
     zip.php           klasörü zip olarak indirme
     previews.php      önizleme işleri (vips, ffmpeg, pdftoppm, soffice)
     shares.php        bağlantıyla paylaşım
+    drive.php         Drive eşdeğerliği: üyeler, yorumlar, etkinlik, kısayollar, arama, depolama, ana sayfa, metin belgesi
     maintenance.php   günlük bakım, bütünlük denetimi, GC
     api.php           yönlendirici ve uç işleyicileri
   install/schema.sql  şema · install/migrations/NNN_*.sql
@@ -58,12 +59,33 @@ Blob yazımı: kaynak özeti her zaman yeniden hesaplanır → `tmp/`'ye kopya �
 
 - `users` (quota_bytes NULL = sınırsız; used_bytes = tüm sürümler + çöp), `api_tokens` (platform `ios`/`windows`), `site_settings`, `rate_limits`, `audit_log`, `jobs`, `uploads`
 - `blobs` — sha256 PK, size, ref_count, released_at, verified_at
-- `nodes` — id (UUID), user_id, parent_id (NULL = kök), kind `folder`/`file`, name, name_key (NFC + harf katlama, `İ`→`i`),
-  current_version_id, size, mime, is_starred, trashed_at, trashed_root (kullanıcının çöpe attığı kök mü), version (iyimser kilit).
+- `nodes` — id (UUID), user_id (**sahip**), parent_id (NULL = kök), kind `folder`/`file`/`shortcut`, name, name_key (NFC + harf katlama, `İ`→`i`),
+  current_version_id, size, mime, is_starred (sahibin yıldızı), trashed_at, trashed_root (kullanıcının çöpe attığı kök mü),
+  color (klasör rengi), description (≤ 1000), shortcut_target_id (kısayolun hedefi), created_by (oluşturan; paylaşılan ağaçta
+  düzenleyen olabilir), version (iyimser kilit).
   `live_key` (üretilmiş sütun) ile **aynı klasörde çöpte olmayan iki düğüm aynı ada sahip olamaz** (büyük/küçük harf ve NFC/NFD duyarsız).
 - `file_versions` — id, node_id, blob_sha256, size, created_at, created_by, source (`web`/`ios`/`windows`/`app`/`restore`/`import`)
 - `changes` — seq (artan), user_id, node_id, op `create|update|rename|move|trash|restore|delete`, at
-- `shares` — token_hash (sha256), password_hash, expires_at, allow_download, revoked_at, access_count
+- `shares` — user_id (düğümün sahibi), created_by (oluşturan: sahip ya da düzenleyen), token_hash (sha256), password_hash, expires_at,
+  allow_download, revoked_at, access_count
+- `node_members` — (node_id, user_id) PK, role `viewer`/`commenter`/`editor`, created_by, created_at — kişilerle paylaşım
+- `node_comments` — id, node_id, user_id, body (düz metin ≤ 4000), created_at
+- `node_activity` — id, node_id, user_id (yapan), action, detail, at — etkinlik paneli ve Ana sayfa önerileri
+  (şema 2'ye geçişte `changes`'tan doldurulur; `update` → `edit`)
+- `node_stars` — (user_id, node_id) — sahip olmayanların kişisel yıldızları
+
+### Erişim (kişilerle paylaşım)
+- Bir düğüme erişim = sahibi olmak **ya da** düğümün kendisine veya bir üst klasörüne üyelik; birden çok üyelikte en yüksek rol.
+  Roller: `viewer` < `commenter` < `editor` < `owner`. Erişimi olmayana her uçta **404**, rolü yetmeyene **403 `forbidden`**.
+- Görüntüleyen: listeleme, içerik/küçük resim/PDF, sürümleri görme, zip, etkinlik, yorumları okuma, kopyalama (kendi alanına),
+  kısayol ekleme (kendi klasörüne), kişisel yıldız. Yorumcu: + yorum yazma. Düzenleyen: + klasör oluşturma, yükleme/yeni sürüm,
+  yeniden adlandırma, paylaşılan ağaç **içinde** taşıma, çöpe atma, sürüm geri yükleme, metin kaydetme, renk/açıklama,
+  bağlantı oluşturma, üye ekleme/değiştirme/çıkarma. Yalnız sahip: çöpü görme, geri yükleme, kalıcı silme.
+- Paylaşılan ağaçta düzenleyenin oluşturduğu düğümün sahibi ağacın sahibidir; kota sahibin kotasıdır, `created_by` ayrıca
+  saklanır; ağaç kilidi sahibin kullanıcı satırıdır. Başka sahibin klasörüne taşıma 422 `validation_failed` `field=parent_id`,
+  sahip olmayanın köke taşıması 403. Sahiplik devri yok.
+- Çöpe atılan düğüm sahibin çöpüne gider; sahip olmayanlar için çöpteki düğüm 404'tür.
+- Bağlantıyla paylaşımda kısayollar ziyaretçiye gösterilmez.
 
 ### Ad kuralları (Windows uyumlu)
 `\ / : * ? " < > |` ve denetim karakterleri yok; sonda nokta/boşluk yok; boş, `.`, `..` yok; `CON PRN AUX NUL COM1-9 LPT1-9`
@@ -79,16 +101,24 @@ Blob yazımı: kaynak özeti her zaman yeniden hesaplanır → `tmp/`'ye kopya �
 
 - JSON gövde; hata: HTTP durum + `{"error":{"code":"...","message":"...", ...ek}}`.
 - Kimlik: `Authorization: Bearer <token>` (iOS/Windows) **veya** oturum çerezi `of_sid` + `X-CSRF-Token` (web; GET dışı).
-- Hata kodları: 401 `unauthorized`/`invalid_token`, 404 `not_found` (başkasının düğümü de), 405 `method_not_allowed`,
+- Hata kodları: 401 `unauthorized`/`invalid_token`, 403 `forbidden` (erişim var, rol yetmiyor), 404 `not_found` (başkasının düğümü de)
+  / `user_not_found`, 405 `method_not_allowed`,
   409 `name_exists` (+`node_id`) / `version_conflict` (+`node`) / `offset_mismatch` (+`received`) / `incomplete` / `not_in_trash`,
-  410 `content_missing`, 413 `quota_exceeded` / `zip_too_large`, 422 `validation_failed` (+`field`) / `checksum_mismatch`, 429 `rate_limited`.
+  410 `content_missing`, 413 `quota_exceeded` / `zip_too_large`, 422 `validation_failed` (+`field`) / `checksum_mismatch` / `not_text`, 429 `rate_limited`.
 
 ### Node nesnesi
 ```json
 {"id":"uuid","parent_id":"uuid|null","kind":"file","name":"Kira Sözleşmesi.pdf","size":123456,"mime":"application/pdf",
  "is_starred":false,"trashed_at":null,"created_at":"2026-11-30T10:00:00Z","updated_at":"2026-11-30T10:00:00Z",
- "version":3,"has_preview":true}
+ "version":3,"has_preview":true,
+ "owner":{"id":1,"name":"Ayşe"},"access":"owner","shared":false,"color":null,"description":null,
+ "shortcut_target_id":null,"comment_count":0}
 ```
+- `access`: isteği yapanın rolü (`owner`/`editor`/`commenter`/`viewer`). `shared`: düğümün kendisine en az bir üye eklenmiş mi.
+  `is_starred`: isteği yapanın yıldızı (sahip olmayan için kişisel). `kind:"shortcut"` için `shortcut_target_id` hedefi
+  gösterir; istemci hedefi açar (`GET nodes/{target}`), hedef silinmiş/erişilemezse 404 → "bulunamadı".
+- `color`: `#ac725e #f83a22 #ff7537 #fad165 #16a765 #7bd148 #42d692 #9fe1e7 #4986e7 #9a9cff #cd74e6 #c2c2c2` ya da null (yalnız klasör).
+
 ### Version nesnesi
 `{"id":12,"size":123,"created_at":"…Z","source":"web","is_current":true}`
 
@@ -103,7 +133,7 @@ Blob yazımı: kaynak özeti her zaman yeniden hesaplanır → `tmp/`'ye kopya �
 | GET | `nodes` | `parent=<id\|root>`, `sort=name\|size\|updated`, `dir=asc\|desc` | `{folder:{id,name,path:[{id,name}]}\|null, nodes:[Node]}` — klasörler önce |
 | POST | `folders` | `{parent_id?,name}` | 201 `{node}` |
 | GET | `nodes/{id}` | – | `{node, path}` (çöpteki de) |
-| PATCH | `nodes/{id}` | `{name?, parent_id?, is_starred?, if_version?}` | `{node}` — `parent_id` anahtarı varsa taşır (null = kök) |
+| PATCH | `nodes/{id}` | `{name?, parent_id?, is_starred?, color?, description?, if_version?}` | `{node}` — `parent_id` anahtarı varsa taşır (null = kök); `color`/`description` null ya da "" temizler |
 | DELETE | `nodes/{id}` | – | `{ok}` — çöpe taşır |
 | POST | `nodes/copy` · `nodes/move` | `{ids:[…≤1000], parent_id}` | `{done:[Node], failed:[{id,code}]}` — kopya adı çakışırsa `ad (kopya).uz` |
 | POST | `nodes/trash` · `nodes/restore` · `nodes/purge` | `{ids}` | `{done, failed}` — purge yalnız çöpteki kök |
@@ -114,8 +144,8 @@ Blob yazımı: kaynak özeti her zaman yeniden hesaplanır → `tmp/`'ye kopya �
 | GET | `nodes/{id}/versions` | – | `{versions:[Version]}` yeni önce |
 | POST | `nodes/{id}/versions/{vid}/restore` | – | `{node}` |
 | GET | `nodes/{id}/versions/{vid}/content` | – | o sürümün içeriği (ek olarak) |
-| GET | `search` | `q` (≤ 200), `limit≤200` | `{nodes}` — ad içinde, büyük/küçük harf ve aksan duyarsız, çöp hariç |
-| GET | `starred` · `recent` · `trash` | – | `{nodes}` (`recent`: son değişen 100 dosya; `trash`: yalnız kökler) |
+| GET | `search` | `q` (≤ 200), `type`, `modified`, `after`, `before`, `owner`, `starred`, `in`, `limit≤200` | `{nodes}` — ad içinde, büyük/küçük harf ve aksan duyarsız, çöp hariç; kendi düğümlerim ve bana paylaşılanlar (§4.1) |
+| GET | `starred` · `recent` · `trash` | – | `{nodes}` (`starred`: kendi yıldızlılarım + paylaşılanlardaki kişisel yıldızlarım; `recent`: son değişen 100 dosyam; `trash`: yalnız kökler) |
 | GET | `usage` | – | `{used_bytes, quota_bytes, trash_bytes, versions_bytes}` |
 | GET | `changes` | `cursor` (0 = baştan), `limit≤5000` | `{changes:[{seq,node_id,op,at,node\|null}], cursor, more}` — eşitleme istemcileri için |
 | POST | `zip` | `{ids}` | `{download:"zip/<token>", name, size}` (toplam ≤ `zip.max_bytes`, 4 GB) |
@@ -125,8 +155,40 @@ Blob yazımı: kaynak özeti her zaman yeniden hesaplanır → `tmp/`'ye kopya �
 | GET | `uploads/{id}` | – | `{received}` |
 | POST | `uploads/{id}/complete` | – | `{status:"created"\|"versioned"\|"unchanged"\|"renamed"\|"conflict_copy", node}` |
 
+| GET | `nodes/{id}/members` | – | `{owner:{id,name,email}, members:[{user_id,name,email,role,inherited_from:null\|id}]}` — kişi başına en yüksek rol; `inherited_from` = üyeliğin geldiği üst klasör |
+| POST | `nodes/{id}/members` | `{email, role:"viewer"\|"commenter"\|"editor"}` | 201 `{member}` (varsa rolü günceller); kullanıcı yoksa 404 `user_not_found`; sahip ya da düzenleyen; sahip üye olamaz (422 `field=email`) |
+| PATCH | `nodes/{id}/members/{userId}` | `{role}` | `{member}` — doğrudan üyelik yoksa 404 |
+| DELETE | `nodes/{id}/members/{userId}` | – | `{ok}` — sahip/düzenleyen; üye kendini çıkarabilir |
+| GET | `shared-with-me` | – | `{nodes}` — bana doğrudan paylaşılan kökler (üst klasörü de paylaşılmış olanlar hariç), en yeni paylaşım önce |
+| GET | `nodes/{id}/comments` | – | `{comments:[{id,user:{id,name},body,created_at}]}` eski önce |
+| POST | `nodes/{id}/comments` | `{body}` (1–4000, düz metin) | 201 `{comment}` — yorumcu ve üstü |
+| DELETE | `comments/{id}` | – | `{ok}` — yorumun sahibi ya da düğümün sahibi; diğerleri 403 |
+| GET | `nodes/{id}/activity` | `limit≤200` (50) | `{activity:[{at,user:{id,name},action,detail,node:{id,name}}]}` yeni önce; klasörde alt öğelerin etkinliği de |
+| GET | `storage` | `limit≤200` (50), `offset` | `{used_bytes, quota_bytes, trash_bytes, versions_bytes, files:[Node]}` — kendi dosyalarım, boyuta göre |
+| GET | `home` | – | `{recent:[Node] (≤ 20), folders:[Node] (≤ 8)}` — son 30 günde açtığım/düzenlediğim dosyalar; en çok etkinlik olan klasörler |
+| POST | `shortcuts` | `{target_id, parent_id?}` | 201 `{node}` — hedefte görüntüleyen, klasörde düzenleyen; ad çakışırsa `ad (2)`; kısayola kısayol 422 `field=target_id` |
+| POST | `files/text` | `{parent_id?, name, content}` | 201 `{node}` — `.txt`/`.md` (uzantısız ad → `.txt`), içerik ≤ 5 MB UTF-8; aynı ad 409 `name_exists` |
+| GET | `nodes/{id}/text` | – | `{content, node}` — `.txt`/`.md` ≤ 5 MB değilse 422 `not_text` |
+| PUT | `nodes/{id}/text` | `{content, if_version?}` (JSON) | `{node}` — sürüm tutmazsa 409 `version_conflict` (+`node`); güncel sürümü aynı kişi son 60 sn'de oluşturduysa o sürüm güncellenir, değilse yeni sürüm; içerik aynıysa değişmez |
+| POST | `nodes/{id}/copy-here` | – | 201 `{node}` — aynı klasörde `ad (kopya).uz`; o klasörde düzenleme yetkisi yoksa kendi köküme |
+
 `relative_path` (`Tatil/Belgeler`) klasör yüklemesi içindir: eksik klasörler oluşturulur. `target_node_id`+`if_version` eşitleme
 istemcileri içindir: sürüm tutmazsa dosya ezilmez, `ad (çakışan kopya YYYY-MM-DD HH.MM).uz` oluşur.
+
+### 4.1 Arama filtreleri
+- `type`: `folder`, `document` (doc, docx, odt, rtf, txt, md), `spreadsheet` (xls, xlsx, ods, csv), `presentation` (ppt, pptx, odp),
+  `pdf`, `image`, `video`, `audio` (MIME öneki), `archive` (zip, 7z, rar, gz, tar), `shortcut`. Başka değer 422 `field=type`.
+- `modified`: `today` · `7d` · `30d` · `this_year` · `last_year` (gün/yıl sınırları kullanıcının saat diliminde). `after`/`before`:
+  `YYYY-MM-DD` (before o günü kapsar) ya da ISO-8601 an.
+- `owner`: `me` (kendi düğümlerim) · `others` (bana paylaşılanlar); yoksa ikisi. `starred=1`. `in=<klasör>`: o klasörün alt ağacı.
+- `q` boşken en az bir filtre gerekir; hiçbiri yoksa `{nodes:[]}`.
+
+### 4.2 Etkinlik eylemleri
+`create`, `upload` (yeni sürüm; `detail:"restore"` = sürüm geri yükleme), `edit` (metin kaydı ya da renk/açıklama; `detail` alan adları),
+`rename` (`detail:"eski → yeni"`), `move` (`detail`: hedef klasör adı, kök `/`), `trash`, `restore`, `copy` (`detail`: kaynak adı),
+`shortcut`, `share` (bağlantı), `member_add` / `member_update` (`detail:"e-posta (rol)"`), `member_remove`, `comment` (`detail`: ilk 100 karakter).
+`open` (dosya içeriği açıldı, 10 dk'da bir) yalnız Ana sayfa önerileri içindir, etkinlik panelinde gösterilmez.
+`detail` düz metindir; istemciler HTML olarak göstermez.
 
 ## 5. Dosya sunumu güvenliği
 
