@@ -33,7 +33,14 @@ $toolRows = [
 ];
 $required_ok = array_reduce($checks, fn($c, $r) => $c && ($r[1] || !$r[2]), true);
 
-$defaultStorage = is_dir('/srv/ownfiles') ? '/srv/ownfiles' : dirname(__DIR__) . '/storage';
+// Ubuntu kurulumu depo klasörünü hazırlar (install-ubuntu.sh, OF_STORAGE); hazır olan ilk yerleşik klasör önerilir.
+$defaultStorage = dirname(__DIR__) . '/storage';
+foreach (['/srv/ownfiles', '/srv/photos/ownfiles', '/srv/data/ownfiles'] as $cand) {
+    if (is_dir($cand) && is_writable($cand)) {
+        $defaultStorage = $cand;
+        break;
+    }
+}
 $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https') ? 'https' : 'http';
 $defaultUrl = $scheme . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost') . rtrim(dirname((string) ($_SERVER['SCRIPT_NAME'] ?? '/setup.php')), '/');
 
