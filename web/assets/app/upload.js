@@ -8,6 +8,9 @@ const queue = [];
 let running = 0;
 let onDone = () => {};
 let doneCount = 0;
+let failCount = 0;
+let closeTimer = null;
+const AUTO_CLOSE_MS = 5000;
 
 export function setUploadDoneHandler(fn) { onDone = fn; }
 
@@ -23,11 +26,21 @@ export function enqueue(items) {
   pump();
 }
 
+function closePanel() {
+  if (running > 0 || queue.length) return;
+  const box = document.getElementById('uploads');
+  box.hidden = true;
+  box.replaceChildren();
+  doneCount = 0;
+  failCount = 0;
+}
+
 function panel() {
+  clearTimeout(closeTimer);
   const box = document.getElementById('uploads');
   if (!box.firstChild) {
     box.append(el('header', {}, el('span', { class: 'u-title' }, t('uploads_title')),
-      el('button', { type: 'button', class: 'icon-btn', 'aria-label': t('close'), onclick: () => { if (running === 0 && !queue.length) { box.hidden = true; box.replaceChildren(); doneCount = 0; } } }, '×')), el('ul'));
+      el('button', { type: 'button', class: 'icon-btn', 'aria-label': t('close'), onclick: closePanel }, '×')), el('ul'));
   }
   box.hidden = false;
   return box;
@@ -44,13 +57,16 @@ function pump() {
   while (running < PARALLEL && queue.length) {
     const it = queue.shift();
     running++;
-    upload(it).catch((e) => setState(it, t('upload_failed') + ': ' + errMsg(e), 'bad'))
+    upload(it).catch((e) => { failCount++; setState(it, t('upload_failed') + ': ' + errMsg(e), 'bad'); })
       .finally(() => {
         running--;
         if (running === 0 && !queue.length) {
           const title = document.querySelector('#uploads .u-title');
           if (title) title.textContent = t('uploads_done', { n: doneCount });
           onDone();
+          // Hatasız bittiyse panel birkaç saniye sonra kendiliğinden kapanır; hata varsa kullanıcı görsün diye açık kalır.
+          clearTimeout(closeTimer);
+          if (failCount === 0) closeTimer = setTimeout(closePanel, AUTO_CLOSE_MS);
         }
         pump();
       });

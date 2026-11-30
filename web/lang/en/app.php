@@ -1,6 +1,6 @@
 <?php
 return [
-    'new' => 'New', 'new_folder' => 'New folder', 'upload_files' => 'Upload files', 'upload_folder' => 'Upload folder',
+    'upload' => 'Upload', 'new' => 'New', 'new_folder' => 'New folder', 'upload_files' => 'Upload files', 'upload_folder' => 'Upload folder',
     'my_files' => 'My files', 'starred' => 'Starred', 'recent' => 'Recent', 'shared' => 'Shared links', 'trash' => 'Trash',
     'admin' => 'Admin', 'menu' => 'Menu', 'search' => 'Search', 'search_placeholder' => 'Search files', 'search_results' => 'Results for “{q}”',
     'toggle_view' => 'List / grid', 'drop_here' => 'Drop to upload',

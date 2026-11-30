@@ -185,3 +185,5 @@ a { color: var(--acc); }
 }
 .fab { display: none; position: fixed; right: 16px; bottom: 16px; width: 56px; height: 56px; border-radius: 18px; border: 0; background: var(--acc); color: var(--acc-ink); box-shadow: var(--shadow); place-items: center; z-index: 30; cursor: pointer; }
 .row .sub { display: none; }
+.empty-actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 16px; }
+@media (max-width: 760px) { .head-actions .btn { padding: 8px 10px; } .head-actions .btn:not(.btn-danger) { font-size: 0; gap: 0; } .head-actions .btn svg { margin: 0; } }

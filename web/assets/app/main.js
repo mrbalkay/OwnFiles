@@ -97,6 +97,11 @@ function render() {
   }
   const actions = el('div', { class: 'head-actions' });
   if (r.name === 'trash' && S.nodes.length) actions.append(el('button', { type: 'button', class: 'btn btn-danger', onclick: emptyTrash }, t('empty_trash_btn')));
+  if (r.name === 'files') {
+    actions.append(
+      el('button', { type: 'button', class: 'btn', html: ICONS.newFolder, onclick: newFolder }, t('new_folder')),
+      el('button', { type: 'button', class: 'btn btn-primary', html: ICONS.upload, onclick: (e) => uploadMenu(e.currentTarget) }, t('upload')));
+  }
   head.append(actions);
   const parts = [head];
   if (r.name === 'trash') parts.push(el('p', { class: 'hint' }, t('trash_hint')));
@@ -111,7 +116,19 @@ function render() {
 function renderEmpty() {
   const r = S.route.name;
   const key = { files: 'empty_folder', starred: 'empty_starred', recent: 'empty_recent', trash: 'empty_trash', search: 'empty_search' }[r];
-  return el('div', { class: 'empty' }, el('span', { html: ICONS[r === 'trash' ? 'trash' : 'home'] }), el('h2', {}, t(key)), r === 'files' ? el('p', {}, t('empty_folder_hint')) : null);
+  return el('div', { class: 'empty' }, el('span', { html: ICONS[r === 'trash' ? 'trash' : 'home'] }), el('h2', {}, t(key)),
+    r === 'files' ? el('p', {}, t('empty_folder_hint')) : null,
+    r === 'files' ? el('div', { class: 'empty-actions' },
+      el('button', { type: 'button', class: 'btn btn-primary', html: ICONS.upload, onclick: () => $('fileInput').click() }, t('upload_files')),
+      el('button', { type: 'button', class: 'btn', html: ICONS.upload, onclick: () => $('folderInput').click() }, t('upload_folder'))) : null);
+}
+
+function uploadMenu(anchor) {
+  const r = anchor.getBoundingClientRect();
+  showMenu(r.left, r.bottom + 4, [
+    { icon: 'upload', label: t('upload_files'), fn: () => $('fileInput').click() },
+    { icon: 'upload', label: t('upload_folder'), fn: () => $('folderInput').click() },
+  ]);
 }
 
 function sortHead(key, label, cls) {

@@ -1,6 +1,6 @@
 <?php
 return [
-    'new' => 'Yeni', 'new_folder' => 'Yeni klasör', 'upload_files' => 'Dosya yükle', 'upload_folder' => 'Klasör yükle',
+    'upload' => 'Yükle', 'new' => 'Yeni', 'new_folder' => 'Yeni klasör', 'upload_files' => 'Dosya yükle', 'upload_folder' => 'Klasör yükle',
     'my_files' => 'Dosyalarım', 'starred' => 'Yıldızlı', 'recent' => 'Son kullanılanlar', 'shared' => 'Paylaşılanlar', 'trash' => 'Çöp kutusu',
     'admin' => 'Yönetim', 'menu' => 'Menü', 'search' => 'Ara', 'search_placeholder' => 'Dosyalarda ara', 'search_results' => '“{q}” için sonuçlar',
     'toggle_view' => 'Liste / ızgara', 'drop_here' => 'Yüklemek için bırakın',
