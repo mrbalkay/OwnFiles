@@ -1,15 +1,41 @@
 // OwnFiles — metin belgesi düzenleyicisi (W9). Yazmayı bırakınca otomatik kaydeder; sürüm çakışmasında durur.
 import { el, t, ICONS, toast, errMsg, can } from './util.js';
 import { get, put } from './api.js';
+import { confirmBox } from './dialogs.js';
 
 const AUTOSAVE_MS = 1200;
-let cur = null; // {node, ta, timer, dirty, saving, status}
+let cur = null; // {node, ta, timer, dirty, saving, pending, status}
 
-/** Açık düzenleyicide kaydedilmemiş değişiklik varsa kaydeder (sayfadan ayrılırken). */
+/**
+ * Sürmekte olan kaydı bekler, ardından kalan değişikliği kaydeder. Her şey kaydedildiyse düzenleyiciyi
+ * kapatır ve true döner; kaydedilemediyse (hata/çakışma) düzenleyiciyi açık bırakır ve false döner.
+ */
 export async function flushEditor() {
-  if (cur?.dirty && !cur.conflict) await save();
-  cur = null;
+  const c = cur;
+  if (!c) return true;
+  clearTimeout(c.timer);
+  if (c.saving) await c.pending;
+  clearTimeout(c.timer);
+  if (c.dirty && !c.conflict) await save(c);
+  clearTimeout(c.timer);
+  if (c.dirty) return false;
+  if (cur === c) cur = null;
+  return true;
 }
+
+/** Düzenleyiciden ayrılmadan önce: kaydeder; kaydedilemezse kullanıcıya sorar. true = ayrılabilir. */
+export async function leaveEditor() {
+  if (await flushEditor()) return true;
+  if (!(await confirmBox(t('ed_leave_unsaved'), t('ed_leave')))) {
+    if (cur && !cur.conflict) cur.timer = setTimeout(save, AUTOSAVE_MS);
+    return false;
+  }
+  cur = null;
+  return true;
+}
+
+/** Ayrılma iptal edildiğinde geri dönülecek adres (açık düzenleyici yoksa null). */
+export function editorHash() { return cur ? '#/edit/' + cur.node.id : null; }
 
 export function editorDirty() { return !!(cur && (cur.dirty || cur.saving)); }
 
@@ -19,9 +45,14 @@ function setStatus(key, cls = '') {
   cur.status.className = 'ed-status ' + cls;
 }
 
-async function save() {
-  const c = cur;
-  if (!c || c.saving || !c.dirty) return;
+function save(c = cur) {
+  if (!c || !c.dirty || c.conflict) return Promise.resolve();
+  if (c.saving) return c.pending;
+  c.pending = doSave(c);
+  return c.pending;
+}
+
+async function doSave(c) {
   clearTimeout(c.timer);
   c.saving = true;
   c.dirty = false;
@@ -38,7 +69,7 @@ async function save() {
     } else if (cur === c) { setStatus('ed_failed', 'bad'); toast(errMsg(e)); }
   } finally {
     c.saving = false;
-    if (c.dirty && !c.conflict && cur === c) c.timer = setTimeout(save, AUTOSAVE_MS);
+    if (c.dirty && !c.conflict && cur === c) c.timer = setTimeout(() => save(c), AUTOSAVE_MS);
   }
 }
 
@@ -60,14 +91,14 @@ export async function renderEditor(view, id, back) {
     mine.dirty = true;
     setStatus('ed_unsaved');
     clearTimeout(mine.timer);
-    mine.timer = setTimeout(save, AUTOSAVE_MS);
+    mine.timer = setTimeout(() => save(mine), AUTOSAVE_MS);
   });
   ta.addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(mine); }
   });
   view.replaceChildren(el('div', { class: 'editor' },
     el('div', { class: 'ed-head' },
-      el('button', { type: 'button', class: 'icon-btn', 'aria-label': t('back'), title: t('back'), html: ICONS.back, onclick: async () => { await flushEditor(); back(node); } }),
+      el('button', { type: 'button', class: 'icon-btn', 'aria-label': t('back'), title: t('back'), html: ICONS.back, onclick: async () => { if (await leaveEditor()) back(node); } }),
       el('span', { class: 'ficon', html: ICONS.text }),
       el('h1', { class: 'ed-name', title: node.name }, node.name), status, reload),
     ta));

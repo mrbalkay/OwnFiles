@@ -64,6 +64,7 @@ return [
     'add_shortcut_here' => 'Buraya ekle', 'shortcut_added' => 'Kısayol eklendi', 'shortcut_missing' => 'Kısayolun hedefi bulunamadı', 'shortcut_hint' => 'Açınca hedef öğe açılır.',
     'make_copy' => 'Kopyasını oluştur', 'copy_made' => '“{name}” oluşturuldu', 'clip_copied' => '{n} öğe kopyalandı; yapıştırmak için Ctrl+V', 'new_text' => 'Metin belgesi',
     'untitled_doc' => 'Adsız belge', 'edit_text' => 'Düzenle', 'open_text' => 'Metin olarak aç', 'ed_saved' => 'Tüm değişiklikler kaydedildi',
+    'ed_leave_unsaved' => 'Son değişiklikler kaydedilemedi. Yine de ayrılmak istiyor musunuz?', 'ed_leave' => 'Kaydetmeden ayrıl',
     'ed_saving' => 'Kaydediliyor…', 'ed_unsaved' => 'Kaydedilmemiş değişiklikler', 'ed_failed' => 'Kaydedilemedi', 'ed_conflict' => 'Belge başka yerde değişti; kaydetme durdu.',
     'ed_reload' => 'Yeniden yükle', 'ed_readonly' => 'Salt okunur', 'upload_new_version' => 'Yeni sürüm yükle', 'upload_new_version_hint' => 'Seçtiğiniz dosya bu dosyanın yeni sürümü olur; adı değişmez.',
     'zoom_in' => 'Yakınlaştır', 'zoom_out' => 'Uzaklaştır', 'zoom_reset' => 'Gerçek boyut', 'fullscreen' => 'Tam ekran',

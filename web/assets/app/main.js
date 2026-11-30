@@ -8,7 +8,7 @@ import { promptName, confirmBox, showMenu, closeMenu, pickFolder, conflictBox, s
 import { enqueue, collectDropped, setUploadDoneHandler } from './upload.js';
 import { openViewer } from './preview.js';
 import { tabbedPanel } from './panel.js';
-import { renderEditor, flushEditor } from './editor.js';
+import { renderEditor, leaveEditor, editorHash } from './editor.js';
 
 const $ = (id) => document.getElementById(id);
 const view = $('view');
@@ -57,8 +57,16 @@ function renderNav() {
   }));
 }
 
+let restoringHash = false;
 async function go() {
-  await flushEditor();
+  if (restoringHash) { restoringHash = false; return; }
+  const back = editorHash();
+  if (back && location.hash !== back && !(await leaveEditor())) {
+    // Kaydedilemeyen değişiklik var ve kullanıcı kalmayı seçti: adresi düzenleyiciye geri al.
+    restoringHash = true;
+    location.hash = back;
+    return;
+  }
   S.route = parseRoute();
   S.sel.clear();
   closeMenu();
@@ -620,8 +628,17 @@ async function trashItems(items) {
     const ids = r.done.map((d) => d.id);
     S.sel.clear();
     await load();
-    if (ids.length) toast(t('trashed_n', { n: ids.length }), { label: t('undo'), fn: async () => { await post('nodes/restore', { ids }); load(); } });
+    if (ids.length) toast(t('trashed_n', { n: ids.length }), { label: t('undo'), fn: () => undoTrash(ids) });
   } catch (e) { toast(errMsg(e)); }
+}
+
+/** Çöpe atmayı geri alır; geri yüklenemeyenleri (ör. erişim kalmadı) kullanıcıya bildirir. */
+async function undoTrash(ids) {
+  try {
+    const r = await bulk('restore', ids.map((id) => ({ id })));
+    if (r.done.length && !r.failed.length) toast(t('restored_n', { n: r.done.length }));
+  } catch (e) { toast(errMsg(e)); }
+  load();
 }
 
 async function purge(items) {

@@ -83,10 +83,50 @@ function applyZoom(img) {
 
 function printFile(f) {
   const k = kindOf(f);
+  if (k === 'image' || k === 'text') { printLocal(f, k); return; }
   const src = (k === 'doc' || k === 'sheet' || k === 'slide') ? `/api/v1/nodes/${f.id}/pdf` : contentUrl(f.id, true);
   const fr = el('iframe', { class: 'print-frame', title: 'print', src, style: 'position:fixed;width:0;height:0;border:0;right:0;bottom:0' });
-  fr.addEventListener('load', () => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch { window.open(src, '_blank', 'noopener'); } setTimeout(() => fr.remove(), 60000); });
+  fr.addEventListener('load', () => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch { window.open(src, '_blank', 'noopener'); } window.focus(); setTimeout(() => fr.remove(), 60000); });
   document.body.append(fr);
+}
+
+/**
+ * Resim ve metin: korumalı (sandbox) içerik yanıtı üst sayfadan yazdırılamaz; bu yüzden aynı kökenli boş bir
+ * çerçeveye <img> ya da (textContent ile) <pre> konup o yazdırılır. Kullanıcı metni HTML olarak işlenmez.
+ */
+async function printLocal(f, k) {
+  const fr = el('iframe', { class: 'print-frame', title: 'print', srcdoc: '<!doctype html><meta charset="utf-8"><title></title>', style: 'position:fixed;width:0;height:0;border:0;right:0;bottom:0' });
+  const ready = new Promise((res) => fr.addEventListener('load', res, { once: true }));
+  document.body.append(fr);
+  await ready;
+  const doc = fr.contentDocument;
+  const style = doc.createElement('style');
+  style.textContent = 'body{margin:0}img{max-width:100%;max-height:100vh;display:block;margin:auto}pre{white-space:pre-wrap;word-break:break-word;font:11pt/1.4 ui-monospace,monospace;margin:0}';
+  doc.head.append(style);
+  doc.title = f.name;
+  // print() yazdırma penceresi kapanana dek bekler; ardından odak (Esc, ok tuşları için) üst sayfaya döner.
+  const go = () => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch {} window.focus(); setTimeout(() => fr.remove(), 60000); };
+  if (k === 'image') {
+    const shown = state?.root.querySelector('.viewer-body img.zoomable');
+    const img = doc.createElement('img');
+    img.alt = f.name;
+    img.addEventListener('load', go);
+    img.addEventListener('error', () => fr.remove());
+    img.src = shown ? shown.src : contentUrl(f.id, true);
+    doc.body.append(img);
+  } else {
+    const pre = doc.createElement('pre');
+    const shown = state?.root.querySelector('.viewer-slot pre');
+    if (shown) pre.textContent = shown.textContent;
+    else {
+      try {
+        const r = await fetch(contentUrl(f.id, true), { headers: { Range: 'bytes=0-1048575' }, credentials: 'same-origin' });
+        pre.textContent = await r.text();
+      } catch { fr.remove(); return; }
+    }
+    doc.body.append(pre);
+    go();
+  }
 }
 
 function fullscreen() {

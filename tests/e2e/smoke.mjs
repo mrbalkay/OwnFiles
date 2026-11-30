@@ -14,7 +14,8 @@ const errors = [];
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, permissions: ['clipboard-read', 'clipboard-write'] });
 const page = await ctx.newPage();
-page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+let expectFailedRequests = false; // kasıtlı başarısız istek adımında tarayıcının "Failed to load resource" kaydı hata sayılmaz
+page.on('console', (m) => { if (m.type() === 'error' && !(expectFailedRequests && m.text().startsWith('Failed to load resource'))) errors.push(m.text()); });
 page.on('pageerror', (e) => errors.push(e.message));
 const step = (s) => console.log('· ' + s);
 
@@ -53,8 +54,11 @@ step('yeniden adlandırıldı');
 await page.dblclick('.row:has-text("Ödev Notları.txt")');
 await page.waitForSelector('.viewer pre:has-text("Türkçe içerik")');
 await page.screenshot({ path: OUT + '/viewer.png' });
+await page.click('.viewer .v-print');
+await page.waitForFunction(() => [...document.querySelectorAll('iframe.print-frame')].some((f) => f.contentDocument?.querySelector('pre')?.textContent.includes('Türkçe içerik')));
 await page.keyboard.press('Escape');
-step('önizleme');
+await page.waitForSelector('.viewer', { state: 'detached' });
+step('önizleme ve metin yazdırma');
 
 await page.click('.row:has-text("Ödev Notları.txt")');
 await page.keyboard.press('Delete');
@@ -117,6 +121,16 @@ await p2.setInputFiles('#fileInput', '/tmp/ofe2e-ayse.txt');
 await p2.waitForSelector('.row:has-text("ofe2e-ayse.txt")', { timeout: 15000 });
 step('ikinci kullanıcı paylaşılanı gördü ve düzenleyen olarak yükledi');
 
+// Düzenleyen, sahibin ağacında çöpe attığını "Geri al" ile geri yükler.
+await p2.click('.row:has-text("ofe2e-ayse.txt")');
+await p2.keyboard.press('Delete');
+await p2.waitForSelector('.row:has-text("ofe2e-ayse.txt")', { state: 'detached' });
+await p2.click('.toast button:has-text("Geri al")');
+await p2.waitForSelector('.toast:has-text("geri yüklendi")');
+await p2.waitForSelector('.row:has-text("ofe2e-ayse.txt")');
+await p2.keyboard.press('Escape');
+step('düzenleyen çöpe attığını geri aldı');
+
 // Yorum (W3): ikinci kullanıcı dosyaya yorum yazar; sahip görür.
 await p2.dblclick('.row:has-text("ofe2e-ayse.txt")');
 await p2.waitForSelector('.viewer pre:has-text("Ayşe yükledi")');
@@ -163,6 +177,44 @@ await page.waitForFunction(() => document.querySelector('.editor .ed-text')?.val
 await page.click('.ed-head button[aria-label="Geri"]');
 await page.waitForSelector('.row:has-text("Toplantı Notları.txt")');
 step('metin belgesi oluşturuldu, kaydedildi, yeniden açıldı');
+
+// Kayıt sürerken yazıp hemen "Geri": sürmekte olan kayıt beklenir, son değişiklik de kaydedilir.
+await page.click('.row:has-text("Toplantı Notları.txt")', { button: 'right' });
+await page.click('.menu button:has-text("Düzenle")');
+await page.waitForFunction(() => document.querySelector('.editor .ed-text')?.value.includes('2. Takvim'));
+await page.route('**/api/v1/nodes/*/text', async (r) => { if (r.request().method() === 'PUT') await new Promise((ok) => setTimeout(ok, 1500)); await r.continue(); });
+await page.type('.editor .ed-text', '\n3. Yavaş');
+await page.waitForSelector('.ed-status:has-text("Kaydediliyor")', { timeout: 10000 });
+await page.type('.editor .ed-text', '\n4. Son satır');
+await page.click('.ed-head button[aria-label="Geri"]');
+await page.waitForSelector('.row:has-text("Toplantı Notları.txt")', { timeout: 15000 });
+await page.unroute('**/api/v1/nodes/*/text');
+const saved = await page.evaluate(async () => {
+  const id = [...document.querySelectorAll('.row')].find((r) => r.textContent.includes('Toplantı Notları.txt')).dataset.id;
+  return (await (await fetch('/api/v1/nodes/' + id + '/text', { credentials: 'same-origin' })).json()).content;
+});
+if (!saved.includes('4. Son satır')) throw new Error('kayıt sürerken yazılan son değişiklik kayboldu: ' + JSON.stringify(saved));
+step('kayıt sürerken ayrılınca son değişiklik de kaydedildi');
+
+// Kayıt başarısızken kenar çubuğundan ayrılmak: onay sorulur; "İptal" düzenleyicide tutar, adres geri alınır.
+await page.click('.row:has-text("Toplantı Notları.txt")', { button: 'right' });
+await page.click('.menu button:has-text("Düzenle")');
+await page.waitForFunction(() => document.querySelector('.editor .ed-text')?.value.includes('4. Son satır'));
+const editHash = await page.evaluate(() => location.hash);
+expectFailedRequests = true;
+await page.route('**/api/v1/nodes/*/text', (r) => r.request().method() === 'PUT' ? r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":{"code":"unavailable","message":"x"}}' }) : r.continue());
+await page.type('.editor .ed-text', '\n5. Kaydedilemeyen');
+await page.click('.nav-item:has-text("Ana sayfa")');
+await page.waitForSelector('.modal:has-text("kaydedilemedi")');
+await page.click('.modal button:has-text("Vazgeç")');
+await page.waitForFunction((h) => location.hash === h, editHash);
+if (!(await page.locator('.editor .ed-text').count())) throw new Error('iptalden sonra düzenleyici kapandı');
+await page.unroute('**/api/v1/nodes/*/text');
+await page.waitForSelector('.ed-status:has-text("Tüm değişiklikler kaydedildi")', { timeout: 10000 });
+expectFailedRequests = false;
+await page.click('.ed-head button[aria-label="Geri"]');
+await page.waitForSelector('.row:has-text("Toplantı Notları.txt")');
+step('kaydedilemeyen değişiklikte ayrılmadan önce onay soruldu');
 
 // Arama: öneri listesi + filtre çipleri (W6).
 await page.click('#searchInput');
@@ -249,8 +301,10 @@ await page.waitForSelector('.viewer img.zoomable');
 await page.click('.viewer button[aria-label="Yakınlaştır"]');
 await page.waitForSelector('.viewer .zoom-level:has-text("125%")');
 await page.waitForSelector('.viewer .v-print');
+await page.click('.viewer .v-print');
+await page.waitForFunction(() => [...document.querySelectorAll('iframe.print-frame')].some((f) => { const i = f.contentDocument?.querySelector('img'); return i && i.complete && i.naturalWidth > 0; }));
 await page.keyboard.press('Escape');
-step('önizleyicide yakınlaştırma');
+step('önizleyicide yakınlaştırma ve resim yazdırma');
 
 // Alan seçimi (W11): boş alandan sürükleyerek birden çok satır seç.
 await page.keyboard.press('Escape');

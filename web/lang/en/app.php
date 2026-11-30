@@ -64,6 +64,7 @@ return [
     'add_shortcut_here' => 'Add here', 'shortcut_added' => 'Shortcut added', 'shortcut_missing' => 'The shortcut target was not found', 'shortcut_hint' => 'Opening it opens the target.',
     'make_copy' => 'Make a copy', 'copy_made' => '“{name}” created', 'clip_copied' => '{n} items copied; press Ctrl+V to paste', 'new_text' => 'Text document',
     'untitled_doc' => 'Untitled document', 'edit_text' => 'Edit', 'open_text' => 'Open as text', 'ed_saved' => 'All changes saved',
+    'ed_leave_unsaved' => 'Your latest changes could not be saved. Leave anyway?', 'ed_leave' => 'Leave without saving',
     'ed_saving' => 'Saving…', 'ed_unsaved' => 'Unsaved changes', 'ed_failed' => 'Could not save', 'ed_conflict' => 'The document changed elsewhere; saving stopped.',
     'ed_reload' => 'Reload', 'ed_readonly' => 'Read only', 'upload_new_version' => 'Upload new version', 'upload_new_version_hint' => 'The file you pick becomes the new version of this file; the name stays.',
     'zoom_in' => 'Zoom in', 'zoom_out' => 'Zoom out', 'zoom_reset' => 'Actual size', 'fullscreen' => 'Full screen',
