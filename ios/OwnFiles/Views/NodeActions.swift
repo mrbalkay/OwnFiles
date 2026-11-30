@@ -118,8 +118,9 @@ final class NodeActionCenter: ObservableObject {
         renaming = node
     }
 
-    func commitRename() {
-        guard let node = renaming else { return }
+    /// Düğüm uyarının `presenting:` değerinden gelir: SwiftUI düğme eyleminden önce `renaming`'i
+    /// nil yapabilir, o yüzden eylem durumdan okumaz.
+    func commitRename(_ node: Node) {
         renaming = nil
         let name = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard name != node.name, !name.isEmpty else { return }
@@ -162,8 +163,7 @@ final class NodeActionCenter: ObservableObject {
         }
     }
 
-    func commitPurge() {
-        guard let node = purging else { return }
+    func commitPurge(_ node: Node) {
         purging = nil
         run { client in
             let r = try await client.bulk("purge", ids: [node.id])
@@ -284,18 +284,20 @@ struct NodeActionHost: ViewModifier {
             .fullScreenCover(item: $center.preview) { p in
                 PreviewScreen(request: p).appEnvironment().environmentObject(center)
             }
-            .alert("Yeniden adlandır", isPresented: Binding(get: { center.renaming != nil }, set: { if !$0 { center.renaming = nil } })) {
+            .alert("Yeniden adlandır", isPresented: Binding(get: { center.renaming != nil }, set: { if !$0 { center.renaming = nil } }),
+                   presenting: center.renaming) { node in
                 TextField("Ad", text: $center.renameText)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                 Button("İptal", role: .cancel) { center.renaming = nil }
-                Button("Kaydet") { center.commitRename() }
+                Button("Kaydet") { center.commitRename(node) }
             }
-            .confirmationDialog("Kalıcı olarak silinsin mi?", isPresented: Binding(get: { center.purging != nil }, set: { if !$0 { center.purging = nil } }), titleVisibility: .visible) {
-                Button("Kalıcı olarak sil", role: .destructive) { center.commitPurge() }
+            .confirmationDialog("Kalıcı olarak silinsin mi?", isPresented: Binding(get: { center.purging != nil }, set: { if !$0 { center.purging = nil } }),
+                                titleVisibility: .visible, presenting: center.purging) { node in
+                Button("Kalıcı olarak sil", role: .destructive) { center.commitPurge(node) }
                 Button("Vazgeç", role: .cancel) { center.purging = nil }
-            } message: {
-                Text("\(center.purging?.name ?? "") ve tüm sürümleri silinir. Bu işlem geri alınamaz.")
+            } message: { node in
+                Text("\(node.name) ve tüm sürümleri silinir. Bu işlem geri alınamaz.")
             }
             .errorAlert($center.error)
             .overlay {
