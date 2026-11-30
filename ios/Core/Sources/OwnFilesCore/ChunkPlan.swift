@@ -56,6 +56,8 @@ struct UploadJob: Codable, Identifiable, Hashable {
     let size: Int64
     let parentId: String?
     var uploadId: String?
+    /// Sunucunun bu oturum için bildirdiği parça boyutu (uygulama yeniden açılınca da aynı boyutla sürer).
+    var chunkSize: Int64?
     var received: Int64
     var state: State
     var error: String?
@@ -70,6 +72,7 @@ struct UploadJob: Codable, Identifiable, Hashable {
         self.size = size
         self.parentId = parentId
         self.uploadId = nil
+        self.chunkSize = nil
         self.received = 0
         self.state = .queued
         self.error = nil
