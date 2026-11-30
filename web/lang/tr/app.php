@@ -84,4 +84,9 @@ return [
     'kb_navigate' => 'Öğeler arasında gezin', 'kb_open' => 'Aç', 'kb_details' => 'Ayrıntılar panelini aç/kapat', 'kb_clear' => 'Seçimi kaldır',
     'kb_help' => 'Bu listeyi göster', 'error_forbidden' => 'Bu işlem için yetkiniz yok.', 'error_not_found' => 'Öğe bulunamadı ya da erişiminiz yok.', 'error_user_not_found' => 'Bu e-posta adresiyle kayıtlı bir kullanıcı yok.',
     'error_not_text' => 'Bu dosya metin belgesi olarak düzenlenemez (yalnız 5 MB\'a kadar .txt ve .md).',
+    'apps' => 'Uygulamalar', 'apps_current' => 'Buradasınız', 'app_open_calendar' => 'Takvimde aç', 'app_day_photos' => 'O günün fotoğrafları',
+    'filter_day' => '{day} günü', 'pair_link' => 'Mobil uygulamayı bağla', 'pair_title' => 'Mobil uygulamayı bağla',
+    'pair_help' => 'Bu QR kod 5 dakika geçerlidir ve yalnız bir kez kullanılabilir. Parolanızı yazmadan iPhone\'unuzda oturum açar.',
+    'pair_step1' => 'iPhone\'da OwnFiles → giriş ekranında "QR kodu okut"a dokunun ve kodu okutun.', 'pair_step2' => 'Ya da iPhone Kamera uygulamasıyla okutun; OwnFiles açılır ve oturum açar.',
+    'pair_left' => 'Kalan süre: {time}', 'pair_expired' => 'Kodun süresi doldu. "Yeni kod"a basın.', 'pair_new' => 'Yeni kod', 'pair_qr_label' => 'OwnFiles eşleştirme QR kodu',
 ];

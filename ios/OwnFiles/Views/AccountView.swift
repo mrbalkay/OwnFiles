@@ -68,6 +68,7 @@ struct AccountView: View {
                     }
                     .foregroundStyle(Color.primary)
                 }
+                SiblingAppsSection()
                 Section {
                     LabeledContent("Sunucu", value: session.serverURL?.host ?? "–")
                     LabeledContent("Önbellek", value: ByteFormat.string(cacheBytes))

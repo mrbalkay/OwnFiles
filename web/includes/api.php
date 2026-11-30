@@ -79,6 +79,8 @@ function api_routes(?array $user, array $body, array $query, $stream): array
     $routes = [
         ['GET', '#^/v1/ping$#', fn() => api_ok(['ok' => true, 'version' => OF_VERSION, 'schema' => SCHEMA_VERSION])],
         ['POST', '#^/v1/auth/login$#', fn() => api_login($body)],
+        ['POST', '#^/v1/auth/pair-codes$#', fn() => api_pair_code_create($user)],
+        ['POST', '#^/v1/auth/pair$#', fn() => api_pair($body)],
         ['POST', '#^/v1/auth/logout$#', fn() => api_logout(api_need_user($user))],
         ['GET', '#^/v1/me$#', fn() => api_ok(['user' => user_public(api_need_user($user))])],
         // Klasör ağacı

@@ -346,7 +346,7 @@ function shared_tree_ids(int $u): array
 }
 
 /**
- * Gelişmiş arama: q (ad içinde), type, modified, after, before, owner=me|others, starred=1, in=<klasör>.
+ * Gelişmiş arama: q (ad içinde), type, modified, after, before, day, owner=me|others, starred=1, in=<klasör>.
  * Kendi düğümlerim ve bana paylaşılanlar; çöp hariç. Sorgu ve filtre yoksa boş.
  */
 function search_nodes(int $u, array $q): array
@@ -401,6 +401,18 @@ function search_nodes(int $u, array $q): array
             $args[] = $val;
             $filtered = true;
         }
+    }
+    // day: o yerel günde oluşturulan ya da değiştirilen düğümler (uygulamalar arası "o günün dosyaları").
+    $day = (string) ($q['day'] ?? '');
+    if ($day !== '') {
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $day)) {
+            throw new ValidationError('invalid_date', 'day');
+        }
+        $dFrom = search_date($day, 'day', $tz, false);
+        $dTo = search_date($day, 'day', $tz, true);
+        $where[] = '((n.created_at >= ? AND n.created_at < ?) OR (n.updated_at >= ? AND n.updated_at < ?))';
+        array_push($args, $dFrom, $dTo, $dFrom, $dTo);
+        $filtered = true;
     }
     $owner = (string) ($q['owner'] ?? '');
     if (!in_array($owner, ['', 'me', 'others'], true)) {

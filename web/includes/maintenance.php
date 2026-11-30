@@ -18,6 +18,7 @@ function maintenance_run(): void
     }
     uploads_cleanup();
     zips_cleanup();
+    pair_codes_cleanup();
     $g = blobs_gc();
     $i = integrity_check((int) site_setting('integrity.budget_sec', '900'));
     app_log('cron', "bakım: çöp $t, sürüm $v, gc $g, bütünlük " . ($i['ok'] ? 'tamam' : 'SORUN') . " ({$i['checked']} blob, {$i['hashed']} özet)");

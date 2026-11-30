@@ -49,6 +49,18 @@ final class Session: ObservableObject {
         let client = APIClient(baseURL: url, token: nil)
         let body = LoginBody(email: email.trimmingCharacters(in: .whitespaces), password: password, deviceName: UIDevice.current.name, platform: "ios")
         let r: LoginResponse = try await client.send("POST", "auth/login", body: body)
+        finishLogin(url: url, response: r)
+    }
+
+    /// QR ile oturum açma: web'de üretilen 5 dakikalık tek kullanımlık kod (docs/INTEGRATION.md).
+    func pair(server url: URL, code: String) async throws {
+        let client = APIClient(baseURL: url, token: nil)
+        let body = PairBody(code: code, deviceName: UIDevice.current.name, platform: "ios")
+        let r: LoginResponse = try await client.send("POST", "auth/pair", body: body)
+        finishLogin(url: url, response: r)
+    }
+
+    private func finishLogin(url: URL, response r: LoginResponse) {
         // Başka bir hesap giriyorsa önceki hesabın kuyruğu, çevrimdışı kopyaları, önbelleği ve paylaşım
         // gelen kutusu yeni hesaba taşınmasın: hepsi silinir (jeton süresi dolup başkası girdiğinde de).
         if AccountGuard.mustWipe(previousOwner: Self.localDataOwner, newUser: r.user.id, hasLocalData: Self.hasLocalData) {

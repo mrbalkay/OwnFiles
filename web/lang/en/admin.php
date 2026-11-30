@@ -73,4 +73,9 @@ return array (
   'rerender_help' => 'Queues preview jobs for files without a thumbnail.',
   'office' => 'Office previews',
   'tool_optional' => 'optional',
+  'apps' => 'Apps',
+  'apps_help' => 'The app switcher and cross-app links (e.g. "Open in calendar") use these web addresses. An empty field falls back to the default.',
+  'apps_url' => 'Web address',
+  'apps_default' => 'Default: {url}',
+  'apps_invalid_url' => 'Enter a valid http(s) address for {app}.',
 );

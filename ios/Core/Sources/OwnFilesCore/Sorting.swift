@@ -112,11 +112,13 @@ struct SearchFilter: Equatable {
     var owner: Owner?
     var starredOnly = false
     var inFolder: String?
+    /// YYYY-MM-DD: o yerel günde oluşturulan ya da değiştirilen (uygulamalar arası "o günün dosyaları").
+    var day: String?
 
     static let maxLength = 200
 
     var isEmpty: Bool {
-        text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && type == nil && modified == nil && owner == nil && !starredOnly && inFolder == nil
+        text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && type == nil && modified == nil && owner == nil && !starredOnly && inFolder == nil && day == nil
     }
 
     var query: [String: String] {
@@ -128,6 +130,7 @@ struct SearchFilter: Equatable {
         if let owner { q["owner"] = owner.rawValue }
         if starredOnly { q["starred"] = "1" }
         if let inFolder { q["in"] = inFolder }
+        if let day { q["day"] = day }
         return q
     }
 }

@@ -74,6 +74,7 @@ enum ErrorText {
         case "quota_exceeded": return "Depolama kotanız doldu."
         case "zip_too_large": return "Seçim zip için çok büyük."
         case "checksum_mismatch": return "Dosya aktarım sırasında bozuldu; yeniden deneyin."
+        case "invalid_code": return "Kodun süresi dolmuş, web'de yeni kod üretin"
         case "rate_limited": return "Çok fazla deneme; biraz sonra tekrar deneyin."
         case "forbidden": return "Bu işlem için yetkiniz yok."
         case "method_not_allowed": return "Sunucu bu işlemi desteklemiyor (sürüm eski olabilir)."

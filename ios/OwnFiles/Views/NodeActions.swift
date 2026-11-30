@@ -95,6 +95,11 @@ final class NodeActionCenter: ObservableObject {
         }
     }
 
+    /// Kardeş uygulamada bir günü açar; yüklü değilse uyarı.
+    func openSibling(_ app: SiblingApp, day: String) {
+        if let msg = LinkRouter.open(app, url: app.dayURL(day)) { error = msg }
+    }
+
     func toggleStar(_ node: Node) {
         run { client in
             try await client.patch(node.id, NodePatch(isStarred: !node.isStarred))
@@ -225,6 +230,13 @@ struct NodeMenu: View {
                     Button { actions.duplicate(node) } label: { Label("Kopyasını oluştur", systemImage: "plus.square.on.square") }
                 }
                 Button { actions.sheet = .copy(node) } label: { Label("Şuraya kopyala…", systemImage: "doc.on.doc") }
+            }
+            // Uygulamalar arası (docs/INTEGRATION.md): dosyanın değiştirildiği gün OwnCalendar'da ve OwnMemories'te.
+            if node.isFile, let day = LinkRouter.day(of: node) {
+                Section {
+                    Button { actions.openSibling(.owncalendar, day: day) } label: { Label("Takvimde aç", systemImage: "calendar") }
+                    Button { actions.openSibling(.ownmemories, day: day) } label: { Label("O günün fotoğrafları", systemImage: "photo.on.rectangle.angled") }
+                }
             }
             Section {
                 Button { actions.sheet = .details(node) } label: { Label("Ayrıntılar", systemImage: "info.circle") }

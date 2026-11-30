@@ -1,6 +1,7 @@
 // OwnFiles — Ayrıntılar / Etkinlik / Yorumlar paneli (W2, W3). Kullanıcı metinleri her zaman textContent ile yazılır.
 import { el, t, ICONS, iconEl, fmtBytes, fmtDate, toast, errMsg, OF, can, kindOf, FOLDER_COLORS, ownerLabel } from './util.js';
 import { get, post, patch, del, qs } from './api.js';
+import { fileAppLinks } from './integrate.js';
 
 const fullDate = (iso) => (iso ? new Date(iso).toLocaleString(OF.locale, { dateStyle: 'medium', timeStyle: 'short' }) : '—');
 const initial = (name) => (String(name || '?').trim()[0] || '?').toLocaleUpperCase(OF.locale);
@@ -61,6 +62,9 @@ export async function renderDetails(box, node, opts = {}) {
   const dl = el('dl', { class: 'pd-list' }, ...rows.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]));
 
   const parts = [big, el('h3', { class: 'pd-name' }, n.name), el('h4', {}, t('who_has_access')), people, el('h4', {}, t('tab_details')), dl];
+  // Uygulamalar arası: dosyanın değiştirildiği gün OwnCalendar'da ve OwnMemories'te (docs/INTEGRATION.md).
+  const links = fileAppLinks(n);
+  if (links) parts.push(links);
 
   // Açıklama (≤ 1000) — düzenleyen ve üstü yazar.
   parts.push(el('h4', {}, t('description')));

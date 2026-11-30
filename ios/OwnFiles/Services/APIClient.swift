@@ -115,8 +115,8 @@ final class APIClient {
     static func check(data: Data, response: URLResponse) throws {
         guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
         if http.statusCode == 401 {
-            // Giriş isteğindeki 401 (yanlış parola) oturum kapatmaz; gövdedeki koda bakılır.
-            if let e = try? JSONDecoder().decode(APIErrorEnvelope.self, from: data), e.error.code == "invalid_credentials" {
+            // Giriş isteğindeki 401 (yanlış parola, geçersiz QR kodu) oturum kapatmaz; gövdedeki koda bakılır.
+            if let e = try? JSONDecoder().decode(APIErrorEnvelope.self, from: data), ["invalid_credentials", "invalid_code"].contains(e.error.code) {
                 throw APIError.server(status: 401, code: e.error.code, message: e.error.message, received: nil)
             }
             NotificationCenter.default.post(name: .ownFilesUnauthorized, object: nil)

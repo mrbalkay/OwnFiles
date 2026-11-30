@@ -20,6 +20,19 @@
 	<string>$(PRODUCT_NAME)</string>
 	<key>CFBundlePackageType</key>
 	<string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>CFBundleURLName</key>
+			<string>net.balkay.ownfiles</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>ownfiles</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleShortVersionString</key>
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
@@ -28,10 +41,15 @@
 	<false/>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.productivity</string>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>ownmemories</string>
+		<string>owncalendar</string>
+	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>OwnFiles, fotoğraf ve video çekip ya da belge tarayıp kendi sunucunuza yüklemek için kamerayı kullanır.</string>
+	<string>OwnFiles, fotoğraf ve video çekip ya da belge tarayıp kendi sunucunuza yüklemek ve web'deki QR kodu okutarak oturum açmak için kamerayı kullanır.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>OwnFiles, kamerayla video çekerken sesi kaydetmek için mikrofonu kullanır.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

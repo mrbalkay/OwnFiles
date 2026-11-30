@@ -18,7 +18,7 @@ if (!defined('OF_VERSION')) {
 date_default_timezone_set('UTC');
 mb_internal_encoding('UTF-8');
 
-foreach (['functions', 'i18n', 'layout', 'migrate', 'tools', 'auth', 'jobs', 'names', 'storage', 'nodes', 'files', 'uploads', 'serve', 'zip', 'previews', 'shares', 'maintenance', 'admin', 'backup_status', 'drive', 'api'] as $__lib) {
+foreach (['functions', 'i18n', 'layout', 'migrate', 'tools', 'auth', 'jobs', 'names', 'storage', 'nodes', 'files', 'uploads', 'serve', 'zip', 'previews', 'shares', 'maintenance', 'admin', 'apps', 'pair', 'backup_status', 'drive', 'api'] as $__lib) {
     $__f = __DIR__ . '/' . $__lib . '.php';
     if (is_file($__f)) {
         require_once $__f;

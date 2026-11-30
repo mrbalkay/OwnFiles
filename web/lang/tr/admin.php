@@ -73,4 +73,9 @@ return array (
   'rerender_help' => 'Küçük resmi olmayan dosyalar için önizleme işi koyar.',
   'office' => 'Office önizlemesi',
   'tool_optional' => 'isteğe bağlı',
+  'apps' => 'Uygulamalar',
+  'apps_help' => 'Uygulama geçiş menüsü ve uygulamalar arası bağlantılar (ör. "Takvimde aç") bu web adreslerini kullanır. Boş bırakılan alan varsayılana döner.',
+  'apps_url' => 'Web adresi',
+  'apps_default' => 'Varsayılan: {url}',
+  'apps_invalid_url' => '{app} için geçerli bir http(s) adresi girin.',
 );
