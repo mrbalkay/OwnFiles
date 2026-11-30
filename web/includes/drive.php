@@ -280,6 +280,179 @@ function node_copy_here(int $u, string $id): array
     return node_copy($u, $id, $target, true);
 }
 
+/* ---------------------------------------------------------- gelişmiş arama (W6) */
+
+const SEARCH_TYPES = [
+    'document' => ['application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/vnd.oasis.opendocument.text', 'application/rtf', 'text/plain', 'text/markdown'],
+    'spreadsheet' => ['application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.oasis.opendocument.spreadsheet', 'text/csv'],
+    'presentation' => ['application/vnd.ms-powerpoint', 'application/vnd.openxmlformats-officedocument.presentationml.presentation', 'application/vnd.oasis.opendocument.presentation'],
+    'pdf' => ['application/pdf'],
+    'archive' => ['application/zip', 'application/x-7z-compressed', 'application/vnd.rar', 'application/gzip', 'application/x-tar'],
+];
+const SEARCH_SHARED_MAX = 20000;
+
+/** Kullanıcının saat diliminde bir anı UTC 'Y-m-d H:i:s' olarak verir. */
+function search_tz(int $u): DateTimeZone
+{
+    try {
+        return new DateTimeZone((string) (db_val('SELECT timezone FROM users WHERE id = ?', [$u]) ?: 'UTC'));
+    } catch (Throwable $e) {
+        return new DateTimeZone('UTC');
+    }
+}
+
+function search_utc(DateTimeImmutable $d): string
+{
+    return $d->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
+}
+
+/** after/before: tarih (YYYY-MM-DD, kullanıcının saat diliminde; before o günü kapsar) ya da ISO-8601 an. */
+function search_date($v, string $field, DateTimeZone $tz, bool $endOfDay): ?string
+{
+    if ($v === null || $v === '') {
+        return null;
+    }
+    $v = (string) $v;
+    if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $v)) {
+        $d = DateTimeImmutable::createFromFormat('!Y-m-d', $v, $tz);
+        if ($d === false || $d->format('Y-m-d') !== $v) {
+            throw new ValidationError('invalid_date', $field);
+        }
+        return search_utc($endOfDay ? $d->modify('+1 day') : $d);
+    }
+    $utc = api_iso_to_utc($v);
+    if ($utc === null || !preg_match('/^\d{4}-\d{2}-\d{2}T/', $v)) {
+        throw new ValidationError('invalid_date', $field);
+    }
+    return $utc;
+}
+
+/** Bana paylaşılan ağaçlardaki (çöpte olmayan) tüm düğüm kimlikleri. */
+function shared_tree_ids(int $u): array
+{
+    $ids = [];
+    foreach (db_all('SELECT m.node_id, n.user_id FROM node_members m JOIN nodes n ON n.id = m.node_id WHERE m.user_id = ? AND n.user_id <> ? AND n.trashed_at IS NULL', [$u, $u]) as $m) {
+        $ids[$m['node_id']] = true;
+        foreach (node_descendants((int) $m['user_id'], $m['node_id']) as $d) {
+            $ids[$d] = true;
+            if (count($ids) >= SEARCH_SHARED_MAX) {
+                break 2;
+            }
+        }
+    }
+    return array_keys($ids);
+}
+
+/**
+ * Gelişmiş arama: q (ad içinde), type, modified, after, before, owner=me|others, starred=1, in=<klasör>.
+ * Kendi düğümlerim ve bana paylaşılanlar; çöp hariç. Sorgu ve filtre yoksa boş.
+ */
+function search_nodes(int $u, array $q): array
+{
+    $term = trim((string) (Normalizer::normalize((string) ($q['q'] ?? ''), Normalizer::FORM_C) ?: ''));
+    if (mb_strlen($term) > 200) {
+        return [];
+    }
+    $limit = max(1, min(200, (int) ($q['limit'] ?? 100)));
+    $where = ['n.trashed_at IS NULL'];
+    $args = [];
+    $filtered = $term !== '';
+    if ($term !== '') {
+        $where[] = 'n.name LIKE ?';
+        $args[] = '%' . addcslashes($term, '%_\\') . '%';
+    }
+    $type = (string) ($q['type'] ?? '');
+    if ($type !== '') {
+        $filtered = true;
+        if ($type === 'folder' || $type === 'shortcut') {
+            $where[] = 'n.kind = ?';
+            $args[] = $type;
+        } elseif (in_array($type, ['image', 'video', 'audio'], true)) {
+            $where[] = "n.kind = 'file' AND n.mime LIKE ?";
+            $args[] = $type . '/%';
+        } elseif (isset(SEARCH_TYPES[$type])) {
+            $where[] = "n.kind = 'file' AND n.mime IN (" . db_in(SEARCH_TYPES[$type]) . ')';
+            $args = array_merge($args, SEARCH_TYPES[$type]);
+        } else {
+            throw new ValidationError('invalid_type', 'type');
+        }
+    }
+    $tz = search_tz($u);
+    $now = new DateTimeImmutable('now', $tz);
+    $from = $to = null;
+    $modified = (string) ($q['modified'] ?? '');
+    if ($modified !== '') {
+        [$from, $to] = match ($modified) {
+            'today' => [search_utc($now->setTime(0, 0)), null],
+            '7d' => [search_utc($now->modify('-7 days')), null],
+            '30d' => [search_utc($now->modify('-30 days')), null],
+            'this_year' => [search_utc($now->setDate((int) $now->format('Y'), 1, 1)->setTime(0, 0)), null],
+            'last_year' => [search_utc($now->setDate((int) $now->format('Y') - 1, 1, 1)->setTime(0, 0)), search_utc($now->setDate((int) $now->format('Y'), 1, 1)->setTime(0, 0))],
+            default => throw new ValidationError('invalid_modified', 'modified'),
+        };
+    }
+    $after = search_date($q['after'] ?? null, 'after', $tz, false);
+    $before = search_date($q['before'] ?? null, 'before', $tz, true);
+    foreach ([['>=', $from], ['<', $to], ['>=', $after], ['<', $before]] as [$op, $val]) {
+        if ($val !== null) {
+            $where[] = "n.updated_at $op ?";
+            $args[] = $val;
+            $filtered = true;
+        }
+    }
+    $owner = (string) ($q['owner'] ?? '');
+    if (!in_array($owner, ['', 'me', 'others'], true)) {
+        throw new ValidationError('invalid_owner', 'owner');
+    }
+    $starred = api_bool($q['starred'] ?? null);
+    $filtered = $filtered || $starred || $owner !== '';
+    $within = null;
+    if (($q['in'] ?? '') !== '' && ($q['in'] ?? '') !== 'root') {
+        $folder = node_folder($u, (string) $q['in']);
+        $within = ['owner' => (int) $folder['user_id'], 'ids' => array_slice(node_descendants((int) $folder['user_id'], $folder['id']), 0, SEARCH_SHARED_MAX)];
+        $filtered = true;
+    }
+    if (!$filtered) {
+        return [];
+    }
+    $order = " ORDER BY n.kind = 'folder' DESC, n.updated_at DESC LIMIT $limit";
+    $cond = implode(' AND ', $where);
+    $rows = [];
+    // Kendi düğümlerim
+    if ($owner !== 'others' && ($within === null || $within['owner'] === $u)) {
+        $w = $cond . ' AND n.user_id = ?' . ($starred ? ' AND n.is_starred = 1' : '');
+        $a = array_merge($args, [$u]);
+        foreach (search_id_chunks($within['ids'] ?? null) as $chunk) {
+            $sql = NODE_SELECT . ' WHERE ' . $w . ($chunk !== null ? ' AND n.id IN (' . db_in($chunk) . ')' : '') . $order;
+            foreach (db_all($sql, $chunk !== null ? array_merge($a, $chunk) : $a) as $r) {
+                $rows[] = node_annotate($u, $r, 'owner');
+            }
+        }
+    }
+    // Bana paylaşılanlar
+    if ($owner !== 'me' && ($within === null || $within['owner'] !== $u)) {
+        $ids = $within !== null ? $within['ids'] : shared_tree_ids($u);
+        $w = $cond . ' AND n.user_id <> ?' . ($starred ? ' AND EXISTS (SELECT 1 FROM node_stars s WHERE s.node_id = n.id AND s.user_id = ?)' : '');
+        $a = array_merge($args, [$u], $starred ? [$u] : []);
+        foreach (array_chunk($ids, 1000) as $chunk) {
+            foreach (db_all(NODE_SELECT . ' WHERE ' . $w . ' AND n.id IN (' . db_in($chunk) . ')' . $order, array_merge($a, $chunk)) as $r) {
+                $role = node_role($u, $r);
+                if ($role !== null) {
+                    $rows[] = node_annotate($u, $r, $role);
+                }
+            }
+        }
+    }
+    usort($rows, fn($x, $y) => (($y['kind'] === 'folder') <=> ($x['kind'] === 'folder')) ?: strcmp($y['updated_at'], $x['updated_at']));
+    return array_slice($rows, 0, $limit);
+}
+
+/** Kimlik kısıtı yoksa tek bir null, varsa 1000'lik parçalar. */
+function search_id_chunks(?array $ids): array
+{
+    return $ids === null ? [null] : array_chunk($ids, 1000);
+}
+
 /* ----------------------------------------------------------------- yollar */
 
 function api_drive_routes(?array $user, array $body, array $query, string $uuid): array

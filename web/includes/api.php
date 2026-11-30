@@ -331,14 +331,7 @@ function api_node_pdf(array $user, string $id): array
 
 function api_search(array $user, array $q): array
 {
-    $term = trim((string) (Normalizer::normalize((string) ($q['q'] ?? ''), Normalizer::FORM_C) ?: ''));
-    if ($term === '' || mb_strlen($term) > 200) {
-        return api_ok(['nodes' => []]);
-    }
-    $like = '%' . addcslashes($term, '%_\\') . '%';
-    $limit = max(1, min(200, (int) ($q['limit'] ?? 100)));
-    $rows = db_all(NODE_SELECT . " WHERE n.user_id = ? AND n.trashed_at IS NULL AND n.name LIKE ? ORDER BY n.kind = 'folder' DESC, n.updated_at DESC LIMIT $limit", [(int) $user['id'], $like]);
-    return api_ok(['nodes' => array_map('node_json', $rows)]);
+    return api_ok(['nodes' => array_map('node_json', search_nodes((int) $user['id'], $q))]);
 }
 
 function api_usage(array $user): array
