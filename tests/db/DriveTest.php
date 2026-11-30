@@ -133,3 +133,14 @@ dbtest('kopyasını oluştur: aynı klasörde "ad (kopya)", üye için kendi ala
     $d = mk_user('d@test.local');
     assert_eq('404 not_found', api_code(fn() => call('POST', "/v1/nodes/{$file['id']}/copy-here", $d)));
 });
+
+dbtest('etkinlik: üye çöpteki alt öğelerin etkinliğini görmez, sahip görür', function () {
+    [$a, $b, $c, $f] = share_fixture();
+    add_member($a, $f['id'], 'b@test.local', 'viewer');
+    $x = put($a, $f['id'], 'gizlenen.txt', 'x')['node'];
+    node_trash($a, $x['id']);
+    $forB = array_column(array_column(call('GET', "/v1/nodes/{$f['id']}/activity", $b)['json']['activity'], 'node'), 'name');
+    assert_true(!in_array('gizlenen.txt', $forB, true), 'üye görmemeli');
+    $forA = array_column(array_column(call('GET', "/v1/nodes/{$f['id']}/activity", $a)['json']['activity'], 'node'), 'name');
+    assert_true(in_array('gizlenen.txt', $forA, true), 'sahip görmeli');
+});

@@ -137,6 +137,7 @@ function starred_list(int $u): array
 function activity_list(int $u, string $id, int $limit = 50): array
 {
     $node = node_get($u, $id);
+    $owner = $node['_access'] === 'owner'; // çöpteki alt öğelerin etkinliğini yalnız sahip görür
     $limit = max(1, min(200, $limit));
     $ids = [$node['id']];
     if ($node['kind'] === 'folder') {
@@ -146,7 +147,8 @@ function activity_list(int $u, string $id, int $limit = 50): array
     foreach (array_chunk($ids, 1000) as $chunk) {
         $rows = array_merge($rows, db_all("SELECT a.id, a.node_id, a.user_id, a.action, a.detail, a.at, us.name AS user_name, n.name AS node_name
             FROM node_activity a LEFT JOIN users us ON us.id = a.user_id LEFT JOIN nodes n ON n.id = a.node_id
-            WHERE a.node_id IN (" . db_in($chunk) . ") AND a.action <> 'open' ORDER BY a.at DESC, a.id DESC LIMIT $limit", $chunk));
+            WHERE a.node_id IN (" . db_in($chunk) . ") AND a.action <> 'open'" . ($owner ? '' : ' AND n.trashed_at IS NULL') . "
+            ORDER BY a.at DESC, a.id DESC LIMIT $limit", $chunk));
     }
     usort($rows, fn($x, $y) => strcmp($y['at'], $x['at']) ?: (int) $y['id'] <=> (int) $x['id']);
     return array_map(fn($r) => [
