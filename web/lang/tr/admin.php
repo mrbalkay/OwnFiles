@@ -70,7 +70,7 @@ return array (
   'bk_last_success' => 'Son başarılı yedek',
   'bk_manage' => 'Yedek ayarları ve “Şimdi yedekle” OwnMemories yönetim panelindedir.',
   'integrity_blob' => 'Sorunlu içerik (sha256)',
-  'rerender_help' => 'Küçük resmi olmayan dosyalar için önizleme işi, tarayıcının oynatamadığı videolar için web kopyası (dönüştürme) işi koyar.',
+  'rerender_help' => 'Küçük resmi olmayan dosyalar için önizleme işi; videolar için hızlı oynatma kopyaları (720p akış kopyası, +faststart) ve dosyaların kendi tarihini (EXIF, video, PDF, Office) okuma işleri koyar.',
   'office' => 'Office önizlemesi',
   'tool_optional' => 'isteğe bağlı',
   'apps' => 'Uygulamalar',

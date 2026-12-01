@@ -130,9 +130,32 @@ function job_time_left(): float
     return max(0.0, (float) ($GLOBALS['__of_job_deadline'] ?? (microtime(true) + 60)) - microtime(true));
 }
 
+/**
+ * Şema 5'e geçişten sonra bir kez (işçi/cron): var olan dosyaların kendi tarihi (dates_backfill) ve videoların hızlı
+ * oynatma kopyaları (videos_queue_missing) için işler. İşler düşük öncelikli; önizlemeleri bekletmez.
+ */
+function media_backfill_once(): void
+{
+    if ((int) site_setting('media_backfill_version', '0') >= 5) {
+        return;
+    }
+    site_setting_set('media_backfill_version', '5');
+    try {
+        if (function_exists('dates_backfill')) {
+            dates_backfill();
+        }
+        if (function_exists('videos_queue_missing')) {
+            videos_queue_missing();
+        }
+    } catch (Throwable $e) {
+        app_log('jobs', 'Geri doldurma: ' . $e->getMessage());
+    }
+}
+
 /** Bakım: günde bir çöp temizliği ve süresi geçmiş yüklemeler. */
 function maintenance_daily(): void
 {
+    media_backfill_once();
     $last = (int) site_setting('maintenance_last', '0');
     if (time() - $last < 86400) {
         return;

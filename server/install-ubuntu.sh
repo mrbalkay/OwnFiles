@@ -28,7 +28,7 @@ command -v mysql >/dev/null || { DB_PKG=mysql-server; has_pkg mysql-server || DB
 HEIF_PKG=""
 has_pkg libheif-plugin-libde265 && HEIF_PKG=libheif-plugin-libde265
 apt-get install -y -qq apache2 $DB_PKG php libapache2-mod-php php-cli php-mysql php-gd php-zip php-intl php-mbstring php-xml \
-  ffmpeg libvips-tools $HEIF_PKG poppler-utils util-linux rsync openssl curl
+  ffmpeg libvips-tools $HEIF_PKG poppler-utils libimage-exiftool-perl util-linux rsync openssl curl
 if (( WITH_OFFICE )); then
   apt-get install -y -qq --no-install-recommends libreoffice-core-nogui libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui fonts-dejavu \
     || echo "UYARI: LibreOffice kurulamadı; Office önizlemesi yerine indirme sunulur." >&2

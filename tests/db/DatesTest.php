@@ -321,3 +321,15 @@ dbtest('tarih: blob GC içerik üst verisini siler; şema 5 migrasyonu tekrar ç
     site_setting_cache_clear();
     assert_eq(SCHEMA_VERSION, migrations_run());
 });
+
+dbtest('tarih: işçi/cron şema 5 sonrası geri doldurmayı bir kez kendiliğinden yapar', function () {
+    $u = mk_user();
+    $b = put($u, null, 'IMG_20160505_101010.txt', 't')['node'];
+    db_exec('UPDATE nodes SET content_date = NULL, content_date_source = NULL');
+    site_setting_set('maintenance_last', (string) time()); // günlük bakım bugün yapılmış olsun
+    maintenance_daily();
+    assert_eq('filename', db_val('SELECT content_date_source FROM nodes WHERE id = ?', [$b['id']]));
+    db_exec('UPDATE nodes SET content_date = NULL, content_date_source = NULL');
+    maintenance_daily();
+    assert_eq(null, db_val('SELECT content_date_source FROM nodes WHERE id = ?', [$b['id']]), 'ikinci kez çalışmaz');
+});
