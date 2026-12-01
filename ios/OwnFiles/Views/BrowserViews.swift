@@ -562,7 +562,7 @@ struct HomeView: View {
                                     ForEach(folders) { f in
                                         Button { actions.open(f, siblings: folders) } label: {
                                             HStack(spacing: 8) {
-                                                Image(systemName: "folder.fill").foregroundStyle(Color(hex: f.color) ?? .secondary)
+                                                Image(systemName: "folder.fill").foregroundStyle(f.iconTint)
                                                 Text(f.name).lineLimit(1)
                                             }
                                             .padding(.horizontal, 12)
