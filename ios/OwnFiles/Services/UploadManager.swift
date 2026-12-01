@@ -57,22 +57,26 @@ final class UploadManager: ObservableObject {
     // MARK: Kuyruğa ekleme
 
     /// Dosyayı (kopyalayarak ya da taşıyarak) kuyruğa ekler.
-    func enqueue(file: URL, filename: String? = nil, parentId: String?, move: Bool = false) throws {
+    /// `modifiedAt`: dosyanın özgün tarihi (yüklemede `modified_at`); yalnız güvenilir olduğunda verilir
+    /// (Fotoğraflar'ın geçici kopyasının tarihi kopyalama anıdır, o yüzden kendiliğinden okunmaz).
+    func enqueue(file: URL, filename: String? = nil, parentId: String?, move: Bool = false, modifiedAt: Date? = nil) throws {
         let name = (filename?.isEmpty == false ? filename! : file.lastPathComponent)
         let localName = UUID().uuidString + "-" + (name as NSString).pathExtension
         let dest = filesDir.appendingPathComponent(localName)
         let fm = FileManager.default
         if move { try fm.moveItem(at: file, to: dest) } else { try fm.copyItem(at: file, to: dest) }
         let size = Int64((try? dest.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
-        jobs.append(UploadJob(localName: localName, filename: name, size: size, parentId: parentId))
+        jobs.append(UploadJob(localName: localName, filename: name, size: size, parentId: parentId,
+                              modifiedAt: UploadDates.sane(modifiedAt)))
         save()
         resume()
     }
 
-    func enqueue(data: Data, filename: String, parentId: String?) throws {
+    func enqueue(data: Data, filename: String, parentId: String?, modifiedAt: Date? = nil) throws {
         let localName = UUID().uuidString + "-" + (filename as NSString).pathExtension
         try data.write(to: filesDir.appendingPathComponent(localName), options: .atomic)
-        jobs.append(UploadJob(localName: localName, filename: filename, size: Int64(data.count), parentId: parentId))
+        jobs.append(UploadJob(localName: localName, filename: filename, size: Int64(data.count), parentId: parentId,
+                              modifiedAt: UploadDates.sane(modifiedAt)))
         save()
         resume()
     }
@@ -203,7 +207,8 @@ final class UploadManager: ObservableObject {
 
         if uploadId == nil {
             let sha = try await Task.detached(priority: .utility) { try FileChunks.sha256(of: file) }.value
-            let body = UploadStartBody(filename: job.filename, size: job.size, parentId: job.parentId, sha256: sha, onConflict: "keep_both")
+            let body = UploadStartBody(filename: job.filename, size: job.size, parentId: job.parentId, sha256: sha,
+                                       onConflict: "keep_both", modifiedAt: job.modifiedAtISO)
             let start: UploadStart = try await client.send("POST", "uploads", body: body)
             if let complete = start.complete {
                 finish(job.id, node: complete.node)
@@ -281,6 +286,12 @@ final class UploadManager: ObservableObject {
         if let data = try? JSONEncoder().encode(jobs) { try? data.write(to: jobsURL, options: .atomic) }
     }
 
+    /// Dosyanın özgün tarihi (oluşturma/değiştirme tarihlerinin makul olanlarından küçüğü).
+    nonisolated static func fileDate(of url: URL) -> Date? {
+        let v = try? url.resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey])
+        return UploadDates.fileDate(created: v?.creationDate, modified: v?.contentModificationDate)
+    }
+
     // MARK: Paylaşım uzantısından gelenler
 
     /// Paylaşım uzantısının yükleyemeyip devrettiği dosyaları kuyruğa alır (uygulama etkinleşince).
@@ -288,7 +299,9 @@ final class UploadManager: ObservableObject {
         guard Session.shared.isLoggedIn, let inbox = AppGroup.inbox else { return }
         for entry in inbox.pending() {
             do {
-                try enqueue(file: inbox.fileURL(entry), filename: entry.filename, parentId: entry.parentId, move: true)
+                let file = inbox.fileURL(entry)
+                try enqueue(file: file, filename: entry.filename, parentId: entry.parentId, move: true,
+                            modifiedAt: Self.fileDate(of: file))
                 // Dosya kuyruğa taşındı; yalnız künye kaldı.
                 inbox.remove(entry)
             } catch {

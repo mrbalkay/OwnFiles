@@ -18,21 +18,31 @@ struct RootView: View {
     }
 }
 
-/// Sekmeler (M2): Ana sayfa, Yıldızlı, Paylaşılanlar, Dosyalar. Arama her sekmenin kökünde.
+/// Sekmeler: Dosyalar (açılışta seçili — önce klasörler), Ana sayfa (önerilenler), Yıldızlı, Paylaşılanlar.
+/// Arama her sekmenin kökünde.
+enum MainTab: Hashable {
+    case files, home, starred, shared
+}
+
 struct MainTabView: View {
     @EnvironmentObject private var uploads: UploadManager
     @State private var showUploads = false
+    @State private var tab: MainTab = .files
 
     var body: some View {
-        TabView {
+        TabView(selection: $tab) {
+            TabRoot(title: "Dosyalarım") { FolderView(folderId: nil, title: "Dosyalarım") }
+                .tabItem { Label("Dosyalar", systemImage: "folder.fill") }
+                .tag(MainTab.files)
             TabRoot(title: "Ana sayfa") { HomeView() }
                 .tabItem { Label("Ana sayfa", systemImage: "house") }
+                .tag(MainTab.home)
             TabRoot(title: "Yıldızlı") { NodeCollectionView(source: .starred) }
                 .tabItem { Label("Yıldızlı", systemImage: "star") }
+                .tag(MainTab.starred)
             TabRoot(title: "Paylaşılanlar") { NodeCollectionView(source: .sharedWithMe) }
                 .tabItem { Label("Paylaşılanlar", systemImage: "person.2") }
-            TabRoot(title: "Dosyalar") { FolderView(folderId: nil, title: "Dosyalarım") }
-                .tabItem { Label("Dosyalar", systemImage: "folder") }
+                .tag(MainTab.shared)
         }
         .overlay(alignment: .bottom) {
             // Sekme çubuğunun hemen üstünde yükleme durumu.
