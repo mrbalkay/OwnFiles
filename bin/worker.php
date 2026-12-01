@@ -3,7 +3,7 @@
  * OwnFiles iş kuyruğu işçisi (sürekli çalışır). systemd: server/ownfiles-worker.service
  *   php bin/worker.php [--once] [--types=office|video]
  * --types=office: yalnız Office dönüşümleri (ownfiles-office.service, ağsız).
- * --types=video: yalnız uzun video işleri (720p akış kopyası, +faststart, web kopyası; ownfiles-video.service). Bu işçi
+ * --types=video: yalnız uzun video kodlamaları (720p akış kopyası, web kopyası; ownfiles-video.service). Bu işçi
  *   çalışırken genel işçi video işlerini almaz, önizlemeler uzun kodlamaların arkasında beklemez.
  * Varsayılan: Office hariç her iş (video işçisi çalışıyorsa video işleri de hariç).
  */

@@ -29,11 +29,12 @@ dbtest('pro inceleme: video işçisi çalışıyorsa genel işçi uzun video iş
     assert_true(in_array('proxy', $types, true) && in_array('transcode', $types, true), 'video işçisi yokken genel işçi alır');
     site_setting_set('video_worker_last_seen', (string) time());
     $types = job_types_general();
-    foreach (['proxy', 'remux', 'transcode'] as $t) {
+    foreach (['proxy', 'transcode'] as $t) {
         assert_true(!in_array($t, $types, true), "$t genel işçide olmamalı");
     }
     assert_true(in_array('preview', $types, true) && in_array('meta', $types, true));
-    assert_eq(['proxy', 'remux', 'transcode'], job_types_video());
+    assert_true(in_array('remux', $types, true), 'kısa remux genel işçide kalır');
+    assert_eq(['proxy', 'transcode'], job_types_video());
     // uzun bir kodlama sürerken (son görülme eskidi) yine video işçisi sayılır
     site_setting_set('video_worker_last_seen', (string) (time() - 3600));
     $id = job_enqueue('proxy', ['sha256' => str_repeat('a', 64)], 8);

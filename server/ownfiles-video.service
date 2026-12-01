@@ -1,4 +1,4 @@
-# OwnFiles video işçisi: yalnız uzun video işlerini (720p akış kopyası, +faststart kopyası, web kopyası) alır.
+# OwnFiles video işçisi: yalnız uzun video kodlamalarını (720p akış kopyası, web kopyası) alır; kısa +faststart kopyası genel işçide kalır.
 # Çalışırken genel işçi (ownfiles-worker) bu işleri almaz; yeni yüklemelerin önizlemeleri ve tarihleri dakikalar süren
 # kodlamaların arkasında beklemez. ffmpeg zaten nice 19 ile çalışır.
 [Unit]

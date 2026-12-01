@@ -89,10 +89,13 @@ function job_handlers(): array
     return array_merge($h, $GLOBALS['__of_job_handlers_extra'] ?? []);
 }
 
-/** Uzun video işleri (saatler sürebilir): ayrı video işçisi (ownfiles-video.service, --types=video) varsa onundur. */
+/**
+ * Uzun video işleri (yeniden kodlama; saatler sürebilir): ayrı video işçisi (ownfiles-video.service, --types=video) varsa
+ * onundur. Kayıpsız +faststart kopyası (remux) saniyeler sürer ve genel işçide kalır: "Orijinal" uzun bir kodlamayı beklemez.
+ */
 function job_types_video(): array
 {
-    return ['proxy', 'remux', 'transcode'];
+    return ['proxy', 'transcode'];
 }
 
 /** Video işçisi çalışıyor mu: son 3 dakikada görüldü ya da şu an bir iş işliyor (kimliği "video-" ile başlar). */
