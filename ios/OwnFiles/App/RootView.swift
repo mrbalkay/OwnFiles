@@ -31,11 +31,11 @@ struct MainTabView: View {
 
     var body: some View {
         TabView(selection: $tab) {
-            TabRoot(title: "Dosyalarım") { FolderView(folderId: nil, title: "Dosyalarım") }
-                .tabItem { Label("Dosyalar", systemImage: "folder.fill") }
+            TabRoot(title: "Klasörler") { FolderView(folderId: nil, title: "Klasörler") }
+                .tabItem { Label("Klasörler", systemImage: "folder.fill") }
                 .tag(MainTab.files)
-            TabRoot(title: "Ana sayfa") { HomeView() }
-                .tabItem { Label("Ana sayfa", systemImage: "house") }
+            TabRoot(title: "Dosyalar") { HomeView() }
+                .tabItem { Label("Dosyalar", systemImage: "doc.on.doc") }
                 .tag(MainTab.home)
             TabRoot(title: "Yıldızlı") { NodeCollectionView(source: .starred) }
                 .tabItem { Label("Yıldızlı", systemImage: "star") }
