@@ -63,7 +63,7 @@ test('video: ffmpeg argümanları kabuksuz, düşük öncelikli, 1920 sınırlı
     assert_eq('/depo/derived/video/ab/x.mp4.tmp', end($a));
 });
 
-dbtest('video: HEVC → yoklama, dönüştürme işi, 202, web kopyası sunulur', function () {
+dbtest('video: HEVC → yoklama, 720p akış kopyası işi, 202, kopya sunulur; original istenince web kopyası', function () {
     $u = mk_user();
     $clip = video_clip('libx265');
     $sha = hash('sha256', $clip);
@@ -74,55 +74,108 @@ dbtest('video: HEVC → yoklama, dönüştürme işi, 202, web kopyası sunulur'
     $probe = db_row('SELECT * FROM video_probes WHERE sha256 = ?', [$sha]);
     assert_true($probe !== null, 'yoklama saklandı');
     assert_eq(0, (int) $probe['playable']);
-    assert_eq(1, (int) db_val("SELECT COUNT(*) FROM jobs WHERE type = 'transcode' AND status = 'queued'"));
+    assert_eq(1, (int) db_val("SELECT COUNT(*) FROM jobs WHERE type = 'proxy' AND status = 'queued'"));
+    assert_eq(0, (int) db_val("SELECT COUNT(*) FROM jobs WHERE type IN ('transcode','remux')"), 'tam web kopyası kendiliğinden üretilmez');
     // dönüşüm bitmeden: 202
     $r = call('GET', "/v1/nodes/{$n['id']}/video", $u);
     assert_eq(202, $r['status']);
     assert_eq('transcoding', $r['json']['status']);
-    assert_eq(1, (int) db_val("SELECT COUNT(*) FROM jobs WHERE type = 'transcode' AND status IN ('queued','running')"), 'iş ikinci kez konmaz');
-    video_run_jobs('transcode');
-    $web = derived_find($sha, 'video');
-    assert_true($web !== null && str_ends_with($web, '/video/' . substr($sha, 0, 2) . '/' . $sha . '.mp4'));
-    assert_eq([], glob(dirname($web) . '/*.tmp*') ?: [], 'geçici dosya kalmadı');
-    $out = video_probe($web);
+    assert_eq(1, (int) db_val("SELECT COUNT(*) FROM jobs WHERE type = 'proxy' AND status IN ('queued','running')"), 'iş ikinci kez konmaz');
+    assert_eq('pending', call('GET', "/v1/nodes/{$n['id']}/video/info", $u)['json']['proxy']);
+    video_run_jobs('proxy');
+    $px = video_proxy_path($sha);
+    assert_true(is_file($px) && str_ends_with($px, '/video/' . substr($sha, 0, 2) . '/' . $sha . '-720.mp4'));
+    assert_eq([], glob(dirname($px) . '/*.tmp*') ?: [], 'geçici dosya kalmadı');
+    $out = video_probe($px);
     assert_eq('h264', $out['vcodec']);
     assert_eq('aac', $out['acodec']);
     assert_eq(true, video_playable($out));
-    $head = (string) file_get_contents($web, false, null, 0, 4096);
-    assert_true(strpos($head, 'moov') !== false, 'faststart: moov başta');
+    assert_eq(true, mp4_moov_first($px), 'faststart: moov başta');
     $r = call('GET', "/v1/nodes/{$n['id']}/video", $u);
     assert_eq(200, $r['status']);
-    assert_eq($web, $r['file']['path']);
+    assert_eq($px, $r['file']['path']);
     assert_eq('video/mp4', $r['file']['mime']);
     assert_eq(true, $r['file']['inline']);
+    assert_eq('proxy', $r['file']['headers']['X-Video-Variant']);
+    // original: oynatılamayan videoda tam çözünürlüklü web kopyası (istenince üretilir)
+    $r = call('GET', "/v1/nodes/{$n['id']}/video", $u, [], ['quality' => 'original']);
+    assert_eq(202, $r['status']);
+    assert_eq(1, (int) db_val("SELECT COUNT(*) FROM jobs WHERE type = 'transcode' AND status = 'queued'"));
+    video_run_jobs('transcode');
+    $web = derived_find($sha, 'video');
+    assert_true($web !== null && str_ends_with($web, '/' . $sha . '.mp4'));
+    $r = call('GET', "/v1/nodes/{$n['id']}/video", $u, [], ['quality' => 'original']);
+    assert_eq([200, $web, 'web'], [$r['status'], $r['file']['path'], $r['file']['headers']['X-Video-Variant']]);
+    assert_eq($px, call('GET', "/v1/nodes/{$n['id']}/video", $u, [], ['quality' => 'auto'])['file']['path'], 'auto hâlâ akış kopyası');
+    assert_eq('422 validation_failed', api_code(fn() => call('GET', "/v1/nodes/{$n['id']}/video", $u, [], ['quality' => '4k'])));
+    $info = call('GET', "/v1/nodes/{$n['id']}/video/info", $u)['json'];
+    assert_eq(['proxy', 'web', 'ready', false], [$info['auto'], $info['original'], $info['proxy'], $info['playable']]);
     // içerik (indirme) hâlâ orijinal
     assert_eq(blob_path($sha), call('GET', "/v1/nodes/{$n['id']}/content", $u)['file']['path']);
     // erişimi olmayan 404
     $other = mk_user('b@test.local');
     assert_eq(404, assert_throws(ApiError::class, fn() => call('GET', "/v1/nodes/{$n['id']}/video", $other))->status);
+    assert_eq(404, assert_throws(ApiError::class, fn() => call('GET', "/v1/nodes/{$n['id']}/video/info", $other))->status);
     // yeniden yoklanmaz
     db_exec("UPDATE video_probes SET probed_at = '2000-01-01 00:00:00'");
     video_probe_get($sha);
     assert_eq('2000-01-01 00:00:00', db_val('SELECT probed_at FROM video_probes'));
 });
 
-dbtest('video: H.264 dönüştürülmez, orijinal sunulur', function () {
+dbtest('video: küçük H.264 (moov sonda) yeniden kodlanmaz; kayıpsız +faststart kopyası sunulur', function () {
     $u = mk_user();
     $clip = video_clip('libx264');
     $sha = hash('sha256', $clip);
     $n = put($u, null, 'klip.mov', $clip)['node'];
+    assert_eq(false, mp4_moov_first(blob_path($sha)), 'ffmpeg varsayılanı: moov sonda');
     video_run_jobs('preview');
     assert_eq(1, (int) db_val('SELECT playable FROM video_probes WHERE sha256 = ?', [$sha]));
-    assert_eq(0, (int) db_val("SELECT COUNT(*) FROM jobs WHERE type = 'transcode'"));
+    assert_eq(0, (int) db_val("SELECT COUNT(*) FROM jobs WHERE type IN ('transcode','proxy')"), '320x240 düşük bit hızı: akış kopyası gereksiz');
+    assert_eq(1, (int) db_val("SELECT COUNT(*) FROM jobs WHERE type = 'remux'"));
+    // remux bitmeden: orijinal
     $r = call('GET', "/v1/nodes/{$n['id']}/video", $u);
-    assert_eq(200, $r['status']);
-    assert_eq(blob_path($sha), $r['file']['path']);
+    assert_eq([200, blob_path($sha), 'original'], [$r['status'], $r['file']['path'], $r['file']['headers']['X-Video-Variant']]);
     assert_eq('video/mp4', $r['file']['mime'], 'MOV (H.264) video/mp4 olarak sunulur');
+    video_run_jobs('remux');
+    $fs = video_faststart_path($sha);
+    assert_eq(true, mp4_moov_first($fs));
+    $a = video_probe(blob_path($sha));
+    $b = video_probe($fs);
+    assert_eq([$a['vcodec'], $a['acodec'], $a['width'], $a['height']], [$b['vcodec'], $b['acodec'], $b['width'], $b['height']], 'kayıpsız: akışlar aynı');
+    assert_true(abs((float) $a['duration'] - (float) $b['duration']) < 0.1);
+    foreach (['auto', 'original'] as $qq) {
+        $r = call('GET', "/v1/nodes/{$n['id']}/video", $u, [], ['quality' => $qq]);
+        assert_eq([$fs, 'faststart'], [$r['file']['path'], $r['file']['headers']['X-Video-Variant']], $qq);
+    }
+    $info = call('GET', "/v1/nodes/{$n['id']}/video/info", $u)['json'];
+    assert_eq(['faststart', 'faststart', 'not_needed', true, 320, 240], [$info['auto'], $info['original'], $info['proxy'], $info['playable'], $info['width'], $info['height']]);
     assert_eq('skipped', job_transcode(['sha256' => $sha]), 'oynatılabilir videoda dönüştürme işi bir şey yapmaz');
+    assert_eq('skipped', job_video_proxy(['sha256' => $sha]), 'küçük videoda akış kopyası üretilmez');
     assert_eq(null, derived_find($sha, 'video'));
     // video olmayan dosya: 404
     $t = put($u, null, 'a.txt', 'metin')['node'];
     assert_eq(404, assert_throws(ApiError::class, fn() => call('GET', "/v1/nodes/{$t['id']}/video", $u))->status);
+});
+
+dbtest('video: büyük/yüksek bit hızlı H.264 → 720p akış kopyası (yatay ve dikey) + faststart; auto kopyayı, original faststart\'ı verir', function () {
+    $u = mk_user();
+    foreach ([['1920x1080', 1280, 720], ['1080x1920', 720, 1280]] as [$size, $ew, $eh]) {
+        $clip = sample_mp4('2021-07-04T10:20:30Z', 'libx264', $size, 1.0, ['-b:v', '8M']);
+        $sha = hash('sha256', $clip);
+        $n = put($u, null, "klip-$size.mp4", $clip)['node'];
+        video_run_jobs('preview');
+        assert_eq(1, (int) db_val("SELECT COUNT(*) FROM jobs WHERE type = 'proxy' AND payload LIKE ?", ['%' . $sha . '%']), $size);
+        assert_eq(1, (int) db_val("SELECT COUNT(*) FROM jobs WHERE type = 'remux' AND payload LIKE ?", ['%' . $sha . '%']), $size);
+        assert_eq(blob_path($sha), call('GET', "/v1/nodes/{$n['id']}/video", $u)['file']['path'], 'kopyalar hazır değilken oynatılabilir orijinal (202 değil)');
+        video_run_jobs('remux');
+        video_run_jobs('proxy');
+        $p = video_probe(video_proxy_path($sha));
+        assert_eq([$ew, $eh], [(int) $p['width'], (int) $p['height']], $size);
+        assert_eq(true, mp4_moov_first(video_proxy_path($sha)));
+        assert_true(filesize(video_proxy_path($sha)) < strlen($clip), 'kopya orijinalden küçük');
+        assert_eq('proxy', call('GET', "/v1/nodes/{$n['id']}/video", $u)['file']['headers']['X-Video-Variant']);
+        assert_eq('faststart', call('GET', "/v1/nodes/{$n['id']}/video", $u, [], ['quality' => 'original'])['file']['headers']['X-Video-Variant']);
+    }
 });
 
 dbtest('video: yoklanmamış video istekte yoklanır; ffmpeg yoksa 409', function () {
@@ -135,7 +188,7 @@ dbtest('video: yoklanmamış video istekte yoklanır; ffmpeg yoksa 409', functio
     assert_eq(409, $r['status']);
     assert_eq('unsupported', $r['json']['status']);
     assert_eq(1, (int) db_val('SELECT COUNT(*) FROM video_probes'), 'istekte yoklandı ve saklandı');
-    assert_eq(0, (int) db_val("SELECT COUNT(*) FROM jobs WHERE type = 'transcode'"));
+    assert_eq(0, (int) db_val("SELECT COUNT(*) FROM jobs WHERE type IN ('transcode','proxy')"));
     tools_override(null);
     assert_eq(202, call('GET', "/v1/nodes/{$n['id']}/video", $u)['status']);
 });
@@ -162,14 +215,15 @@ dbtest('video: yönetici yeniden üretimi ve CLI mevcut videoları kuyruğa koya
     db_exec('DELETE FROM jobs');
     db_exec('DELETE FROM video_probes');
     $dry = videos_queue_missing(true);
-    assert_eq(['videos' => 2, 'queued' => 1, 'pending' => 0, 'playable' => 1, 'ready' => 0, 'unsupported' => 0], $dry);
+    assert_eq(['videos' => 2, 'queued' => 2, 'pending' => 0, 'playable' => 1, 'ready' => 0, 'unsupported' => 0], $dry, 'HEVC: proxy; H.264: remux');
     assert_eq(0, (int) db_val('SELECT COUNT(*) FROM jobs'), 'deneme modunda iş konmaz');
-    assert_eq(1, admin_rerender_all(), 'küçük resimler var; yalnız HEVC için dönüşüm');
-    assert_eq(1, (int) db_val("SELECT COUNT(*) FROM jobs WHERE type = 'transcode'"));
+    admin_rerender_all(); // küçük resimler var; akış işleri (+ tarih işleri)
+    assert_eq(['proxy', 'remux'], db()->query("SELECT type FROM jobs WHERE type IN ('proxy','remux','transcode') ORDER BY type")->fetchAll(PDO::FETCH_COLUMN));
     $again = videos_queue_missing();
-    assert_eq([0, 1], [$again['queued'], $again['pending']], 'zaten kuyrukta');
-    video_run_jobs('transcode');
-    assert_eq(1, videos_queue_missing(true)['ready']);
+    assert_eq([0, 2], [$again['queued'], $again['pending']], 'zaten kuyrukta');
+    video_run_jobs('proxy');
+    video_run_jobs('remux');
+    assert_eq(2, videos_queue_missing(true)['ready']);
 });
 
 dbtest('video: blob GC web kopyasını ve yoklamayı siler', function () {
@@ -178,31 +232,50 @@ dbtest('video: blob GC web kopyasını ve yoklamayı siler', function () {
     $sha = hash('sha256', $clip);
     $n = put($u, null, 'a.mp4', $clip)['node'];
     video_run_jobs('preview');
-    video_run_jobs('transcode');
+    video_run_jobs('proxy');
+    assert_eq('done', job_transcode(['sha256' => $sha]));
     assert_true(derived_find($sha, 'video') !== null);
+    assert_true(is_file(video_proxy_path($sha)));
     node_trash($u, $n['id']);
     node_purge($u, $n['id']);
     db_exec('UPDATE blobs SET released_at = ? WHERE sha256 = ?', [gmdate('Y-m-d H:i:s', time() - 25 * 3600), $sha]);
     assert_eq(1, blobs_gc());
     assert_true(!is_file(derived_path($sha, 'video', 'mp4')));
+    assert_true(!is_file(video_proxy_path($sha)), 'akış kopyası da silinir');
     assert_eq(0, (int) db_val('SELECT COUNT(*) FROM video_probes'));
 });
 
-dbtest('video: uzun süren dönüştürme işi 30 dakikada bayat sayılmaz', function () {
+dbtest('video: uzun süren dönüştürme/akış işleri 30 dakikada bayat sayılmaz', function () {
     $old = gmdate('Y-m-d H:i:s', time() - 2400);
-    foreach (['transcode', 'preview'] as $type) {
+    foreach (['transcode', 'proxy', 'remux', 'preview'] as $type) {
         db_exec("INSERT INTO jobs (type, payload, status, priority, run_after, locked_by, locked_at, attempts, created_at, updated_at) VALUES (?, '{}', 'running', 5, ?, 'w', ?, 1, ?, ?)", [$type, $old, $old, $old, $old]);
     }
     job_claim('x', ['noop']);
-    assert_eq('running', db_val("SELECT status FROM jobs WHERE type = 'transcode'"));
+    assert_eq(['running'], db()->query("SELECT DISTINCT status FROM jobs WHERE type IN ('transcode','proxy','remux')")->fetchAll(PDO::FETCH_COLUMN));
     assert_eq('queued', db_val("SELECT status FROM jobs WHERE type = 'preview'"));
 });
 
 dbtest('şema 4: video_probes kurulu; 004 migrasyonu tekrar çalıştırılabilir', function () {
-    assert_eq(4, SCHEMA_VERSION);
+    assert_true(SCHEMA_VERSION >= 4);
     $cols = db()->query('SHOW COLUMNS FROM video_probes')->fetchAll(PDO::FETCH_COLUMN);
     assert_eq(['sha256', 'container', 'vcodec', 'acodec', 'pix_fmt', 'width', 'height', 'duration', 'playable', 'probed_at'], $cols);
     site_setting_set('schema_version', '3');
     site_setting_cache_clear();
-    assert_eq(4, migrations_run());
+    assert_eq(SCHEMA_VERSION, migrations_run());
+});
+
+dbtest('video: paylaşım sayfası auto kaliteyi kullanır (akış kopyası, yoksa oynatılabilir orijinal)', function () {
+    $u = mk_user();
+    $clip = video_clip('libx265');
+    $sha = hash('sha256', $clip);
+    $n = put($u, null, 'a.mp4', $clip)['node'];
+    $row = node_get($u, $n['id']);
+    assert_eq('original', share_video_pick($row)['variant'], 'henüz yoklanmamış: orijinal denenir (yoklamaz)');
+    video_run_jobs('preview');
+    assert_eq(null, share_video_pick($row), 'HEVC: kopya hazır değil');
+    video_run_jobs('proxy');
+    assert_eq(['proxy', video_proxy_path($sha)], [share_video_pick($row)['variant'], share_video_pick($row)['path']]);
+    $h = put($u, null, 'b.mp4', video_clip('libx264'))['node'];
+    video_run_jobs('preview');
+    assert_eq('original', share_video_pick(node_get($u, $h['id']))['variant']);
 });

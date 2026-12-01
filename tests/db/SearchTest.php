@@ -13,6 +13,12 @@ function set_updated(string $id, int $agoSec): void
     db_exec('UPDATE nodes SET updated_at = ? WHERE id = ?', [gmdate('Y-m-d H:i:s', time() - $agoSec), $id]);
 }
 
+/** Dosyanın kendi tarihi (tarih filtreleri bunu kullanır). */
+function set_content_date(string $id, string $utc): void
+{
+    db_exec("UPDATE nodes SET content_date = ?, content_date_source = 'exif' WHERE id = ?", [$utc, $id]);
+}
+
 dbtest('arama: tür filtreleri', function () {
     $u = mk_user();
     foreach (['a.pdf', 'b.docx', 'n.txt', 'c.xlsx', 'k.csv', 'd.pptx', 'e.jpg', 'f.mp4', 'g.mp3', 'h.zip'] as $n) {
@@ -33,17 +39,18 @@ dbtest('arama: tür filtreleri', function () {
     assert_eq('422 validation_failed', api_code(fn() => call('GET', '/v1/search', $u, [], ['type' => 'exe'])));
 });
 
-dbtest('arama: değiştirilme tarihi filtreleri', function () {
+dbtest('arama: tarih filtreleri dosyanın kendi tarihini kullanır', function () {
     $u = mk_user();
     db_exec("UPDATE users SET timezone = 'UTC' WHERE id = ?", [$u]);
     $now = put($u, null, 'simdi.txt', '1')['node'];
     $d3 = put($u, null, 'uc-gun.txt', '2')['node'];
     $d20 = put($u, null, 'yirmi-gun.txt', '3')['node'];
     $old = put($u, null, 'gecen-yil.txt', '4')['node'];
-    set_updated($d3['id'], 3 * 86400);
-    set_updated($d20['id'], 20 * 86400);
+    set_content_date($d3['id'], gmdate('Y-m-d H:i:s', time() - 3 * 86400));
+    set_content_date($d20['id'], gmdate('Y-m-d H:i:s', time() - 20 * 86400));
     $ly = (int) gmdate('Y') - 1;
-    db_exec('UPDATE nodes SET updated_at = ? WHERE id = ?', ["$ly-06-15 12:00:00", $old['id']]);
+    set_content_date($old['id'], "$ly-06-15 12:00:00");
+    set_updated($old['id'], 0); // yeni kopyalanmış ama eski tarihli dosya: tarih filtresi updated_at'e bakmaz
     assert_eq(['simdi.txt'], search_names($u, ['modified' => 'today']));
     assert_eq(['simdi.txt', 'uc-gun.txt'], search_names($u, ['modified' => '7d']));
     assert_eq(['simdi.txt', 'uc-gun.txt', 'yirmi-gun.txt'], search_names($u, ['modified' => '30d']));

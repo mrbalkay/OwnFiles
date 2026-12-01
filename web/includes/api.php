@@ -5,7 +5,7 @@
  *
  * Yanıt biçimleri:
  *   ['status' => 200, 'json' => [...]]
- *   ['status' => 200, 'file' => ['path','mime','name','inline'=>bool]]
+ *   ['status' => 200, 'file' => ['path','mime','name','inline'=>bool, 'headers'=>[ad=>değer]?]]
  *   ['status' => 202, 'svg' => '<svg…>']  (önizleme henüz hazır değil)
  */
 declare(strict_types=1);
@@ -93,7 +93,8 @@ function api_routes(?array $user, array $body, array $query, $stream): array
         ['GET', "#^/v1/nodes/$uuid/content$#", fn($m) => api_node_content(api_need_user($user), $m[1], null, api_bool($query['inline'] ?? null))],
         ['GET', "#^/v1/nodes/$uuid/thumb$#", fn($m) => api_node_thumb(api_need_user($user), $m[1])],
         ['GET', "#^/v1/nodes/$uuid/pdf$#", fn($m) => api_node_pdf(api_need_user($user), $m[1])],
-        ['GET', "#^/v1/nodes/$uuid/video$#", fn($m) => api_node_video(api_need_user($user), $m[1])],
+        ['GET', "#^/v1/nodes/$uuid/video$#", fn($m) => api_node_video(api_need_user($user), $m[1], $query)],
+        ['GET', "#^/v1/nodes/$uuid/video/info$#", fn($m) => api_node_video_info(api_need_user($user), $m[1])],
         ['GET', "#^/v1/nodes/$uuid/versions$#", fn($m) => api_ok(['versions' => file_versions(api_uid($user), $m[1])])],
         ['POST', "#^/v1/nodes/$uuid/versions/(\d+)/restore$#", fn($m) => api_ok(['node' => version_restore(api_uid($user), $m[1], (int) $m[2])])],
         ['GET', "#^/v1/nodes/$uuid/versions/(\d+)/content$#", fn($m) => api_node_content(api_need_user($user), $m[1], (int) $m[2], false)],

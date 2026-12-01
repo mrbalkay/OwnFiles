@@ -78,6 +78,7 @@ function admin_overview(): array
         'worker_last' => (int) site_setting('worker_last_seen', '0'),
         'cron_last' => (int) site_setting('cron_last_run', '0'),
         'office_last' => (int) site_setting('office_worker_last_seen', '0'),
+        'video_last' => (int) site_setting('video_worker_last_seen', '0'),
         'backup' => backup_status(),
     ];
 }
@@ -98,5 +99,6 @@ function admin_rerender_all(): int
             $n += (int) db_val('SELECT COUNT(*) FROM jobs') - $before;
         }
     }
-    return $n + videos_queue_missing()['queued'];
+    $n += videos_queue_missing()['queued'];
+    return $n + (function_exists('dates_backfill') ? dates_backfill()['queued'] : 0);
 }

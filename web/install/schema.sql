@@ -1,4 +1,4 @@
--- OwnFiles veritabanı şeması (SCHEMA_VERSION = 2; migrasyonlar dahil güncel hali)
+-- OwnFiles veritabanı şeması (SCHEMA_VERSION = 5; migrasyonlar dahil güncel hali)
 -- InnoDB, utf8mb4_unicode_ci, tüm zamanlar UTC. MySQL 5.7+ / MariaDB 10.4+ uyumlu.
 
 CREATE TABLE IF NOT EXISTS users (
@@ -60,6 +60,8 @@ CREATE TABLE IF NOT EXISTS nodes (
   description VARCHAR(1000) NULL,
   shortcut_target_id CHAR(36) CHARACTER SET ascii NULL,
   created_by INT UNSIGNED NULL,
+  content_date DATETIME NULL,
+  content_date_source VARCHAR(10) CHARACTER SET ascii NULL,
   live_key VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin
     AS (IF(trashed_at IS NULL, CONCAT(COALESCE(parent_id, 'root'), '/', name_key), NULL)) STORED,
   created_at DATETIME NOT NULL,
@@ -70,6 +72,7 @@ CREATE TABLE IF NOT EXISTS nodes (
   KEY ix_nodes_trash (user_id, trashed_root, trashed_at),
   KEY ix_nodes_starred (user_id, is_starred),
   KEY ix_nodes_updated (user_id, updated_at),
+  KEY ix_nodes_date (user_id, content_date),
   KEY ix_nodes_shortcut (shortcut_target_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -81,6 +84,7 @@ CREATE TABLE IF NOT EXISTS file_versions (
   created_at DATETIME NOT NULL,
   created_by INT UNSIGNED NOT NULL,
   source VARCHAR(16) NOT NULL DEFAULT 'web',
+  client_modified_at DATETIME NULL,
   KEY ix_versions_node (node_id, created_at),
   KEY ix_versions_blob (blob_sha256)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -185,6 +189,7 @@ CREATE TABLE IF NOT EXISTS uploads (
   target_node_id CHAR(36) CHARACTER SET ascii NULL,
   if_version INT UNSIGNED NULL,
   source VARCHAR(16) NOT NULL DEFAULT 'web',
+  modified_at DATETIME NULL,
   created_at DATETIME NOT NULL,
   expires_at DATETIME NOT NULL,
   KEY ix_uploads_user (user_id)
@@ -235,4 +240,13 @@ CREATE TABLE IF NOT EXISTS video_probes (
   duration DOUBLE NULL,
   playable TINYINT(1) NOT NULL,
   probed_at DATETIME NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- İçerik üst verisi (şema 5; içeriğe bağlı, blob GC siler): dosyanın kendi tarihi (EXIF, video creation_time, PDF, Office).
+-- taken_at NULL = dosyada tarih yok; source exif|video|pdf|office.
+CREATE TABLE IF NOT EXISTS content_meta (
+  sha256 CHAR(64) CHARACTER SET ascii NOT NULL PRIMARY KEY,
+  taken_at DATETIME NULL,
+  source VARCHAR(10) CHARACTER SET ascii NULL,
+  extracted_at DATETIME NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

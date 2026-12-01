@@ -84,7 +84,9 @@ async function upload(it) {
   const f = it.file;
   const hash = await sha256(f).catch(() => null);
   setState(it, t('uploading'), '', 0);
-  const start = await post('uploads', { filename: f.name, size: f.size, parent_id: it.parentId || 'root', sha256: hash, relative_path: it.relPath || null, on_conflict: it.onConflict || 'version', target_node_id: it.targetNodeId || null });
+  const start = await post('uploads', { filename: f.name, size: f.size, parent_id: it.parentId || 'root', sha256: hash, relative_path: it.relPath || null, on_conflict: it.onConflict || 'version', target_node_id: it.targetNodeId || null,
+    // Dosyanın cihazdaki tarihi (File.lastModified, ms): içinden tarih okunamayan dosyalarda "Tarih" bu olur (ARCHITECTURE §3.1).
+    modified_at: f.lastModified > 0 ? new Date(f.lastModified).toISOString() : null });
   if (start.id === null) return finished(it, start.complete);
   const chunk = start.chunk_size || OF.chunk;
   let offset = start.received || 0;

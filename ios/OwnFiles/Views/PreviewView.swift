@@ -1,8 +1,8 @@
 import SwiftUI
 import QuickLook
 
-/// Önizleme (M4): dosya önbelleğe indirilir, QuickLook ile gösterilir (PDF, Office, resim — yakınlaştırmalı —,
-/// video, ses, metin). Önceki/sonraki, paylaş, ayrıntılar ve yorumlar.
+/// Önizleme (M4): videolar indirilmeden akışla oynatılır (AVPlayer, VideoStreamModel); diğer dosyalar önbelleğe indirilip
+/// QuickLook ile gösterilir (PDF, Office, resim — yakınlaştırmalı —, ses, metin). Önceki/sonraki, paylaş, ayrıntılar, yorumlar.
 struct PreviewScreen: View {
     let request: PreviewRequest
     @EnvironmentObject private var session: Session
@@ -14,6 +14,9 @@ struct PreviewScreen: View {
     @State private var error: String?
     @State private var sheet: NodeSheet?
     @StateObject private var progress = DownloadProgress()
+    @StateObject private var video = VideoStreamModel()
+    /// Bu dosya için akış yerine indirip QuickLook ile açılsın (kullanıcı istedi ya da akış yok).
+    @State private var downloadVideo = false
 
     init(request: PreviewRequest) {
         self.request = request
@@ -22,10 +25,18 @@ struct PreviewScreen: View {
 
     private var node: Node { request.nodes[max(0, min(index, request.nodes.count - 1))] }
 
+    /// Video, çevrimdışı kopyası yoksa ve indirme istenmediyse akışla oynatılır.
+    @MainActor
+    private var streamsVideo: Bool {
+        node.fileKind == .video && !downloadVideo && OfflineStore.shared.localURL(for: node) == nil
+    }
+
     var body: some View {
         NavigationStack {
             Group {
-                if let localURL {
+                if streamsVideo {
+                    VideoStreamView(node: node, model: video) { switchToDownload() }
+                } else if let localURL {
                     QuickLookView(url: localURL).id(localURL)
                 } else if let error {
                     ErrorStateView(message: error) { Task { await load() } }
@@ -47,10 +58,16 @@ struct PreviewScreen: View {
                     Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Kapat")
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
+                    if streamsVideo && video.phase == .playing {
+                        VideoQualityMenu(model: video)
+                    }
                     if let localURL {
                         ShareLink(item: localURL) { Image(systemName: "square.and.arrow.up") }
                     }
                     Menu {
+                        if localURL == nil {
+                            Button { actions.send(node) } label: { Label("Gönder…", systemImage: "square.and.arrow.up") }
+                        }
                         if node.canEdit {
                             Button { sheet = .link(node) } label: { Label("Bağlantıyı paylaş", systemImage: "link") }
                         }
@@ -84,7 +101,32 @@ struct PreviewScreen: View {
             .toolbarBackground(.visible, for: .navigationBar, .bottomBar)
         }
         .sheet(item: $sheet) { s in NodeSheetContent(sheet: s, actions: actions) }
-        .task(id: index) { await load() }
+        .task(id: index) { await open() }
+        .onChange(of: video.phase) { _, phase in
+            // Akış ucu olmayan eski sunucu: sormadan indirip aç.
+            if phase == .fallback(nil) { switchToDownload() }
+        }
+        .onDisappear { video.stop() }
+    }
+
+    @MainActor
+    private func open() async {
+        downloadVideo = false
+        localURL = nil
+        error = nil
+        if streamsVideo, let client = session.client {
+            video.start(node: node, client: client)
+        } else {
+            video.stop()
+            await load()
+        }
+    }
+
+    @MainActor
+    private func switchToDownload() {
+        video.stop()
+        downloadVideo = true
+        Task { await load() }
     }
 
     private func load() async {

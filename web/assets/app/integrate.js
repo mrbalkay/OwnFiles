@@ -27,10 +27,10 @@ export function dayLink(app, day) {
   return base && /^\d{4}-\d{2}-\d{2}$/.test(day) ? `${base}/app/#/day/${day}` : '';
 }
 
-/** Dosya ayrıntılarındaki bağlantılar: "Takvimde aç" ve "O günün fotoğrafları" (dosyanın değiştirildiği gün). */
+/** Dosya ayrıntılarındaki bağlantılar: "Takvimde aç" ve "O günün fotoğrafları" (dosyanın kendi tarihi; yoksa değiştirildiği gün). */
 export function fileAppLinks(node) {
   if (!node || node.kind !== 'file') return null;
-  const day = localDay(node.updated_at);
+  const day = localDay(node.date || node.updated_at);
   const items = [['owncalendar', 'calendar', 'app_open_calendar'], ['ownmemories', 'image', 'app_day_photos']]
     .map(([app, icon, key]) => {
       const href = dayLink(app, day);

@@ -20,7 +20,7 @@ dbtest('yönetim: önizlemeleri yeniden üret yalnız eksikler için iş koyar',
     put($u, null, 'a.pdf', '%PDF-x');
     put($u, null, 'b.txt', 'metin');
     db_exec('DELETE FROM jobs');
-    assert_eq(1, admin_rerender_all());
+    assert_eq(2, admin_rerender_all(), 'PDF küçük resmi + PDF tarihi (meta); metin dosyası için iş yok');
 });
 
 function backup_file_with(array $data): string

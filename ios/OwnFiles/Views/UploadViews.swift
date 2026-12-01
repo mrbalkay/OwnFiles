@@ -1,5 +1,6 @@
 import SwiftUI
 import PhotosUI
+import Photos
 import UniformTypeIdentifiers
 import UIKit
 import VisionKit
@@ -55,6 +56,17 @@ struct PickedMedia: Transferable {
     }
 }
 
+/// Fotoğraflar kitaplığındaki öğenin çekim tarihi. Kitaplık izni (tam ya da sınırlı) yoksa izin istenmez, nil döner.
+enum PhotoDates {
+    static func creationDate(of item: PhotosPickerItem) -> Date? {
+        guard let id = item.itemIdentifier else { return nil }
+        let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        guard status == .authorized || status == .limited else { return nil }
+        let assets = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil)
+        return assets.firstObject?.creationDate
+    }
+}
+
 enum UploadNames {
     static func stamp(_ date: Date = Date()) -> String {
         let f = DateFormatter()
@@ -79,8 +91,9 @@ struct UploadSourcesModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            // photoLibrary: .shared() → seçilen öğenin kimliği gelir; kitaplık izni varsa çekim tarihi PHAsset'ten okunur.
             .photosPicker(isPresented: binding(.photos), selection: $photoItems, maxSelectionCount: nil,
-                          matching: .any(of: [.images, .videos]), preferredItemEncoding: .current)
+                          matching: .any(of: [.images, .videos]), preferredItemEncoding: .current, photoLibrary: .shared())
             .fileImporter(isPresented: binding(.files), allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
                 importFiles(result)
             }
@@ -125,12 +138,15 @@ struct UploadSourcesModifier: ViewModifier {
         defer { busy = nil }
         var failed = 0
         for item in items {
+            // Çekim tarihi (izin yoksa nil; sunucu tarihi dosyanın EXIF/QuickTime bilgisinden yine çıkarır).
+            let taken = PhotoDates.creationDate(of: item)
             do {
                 if let media = try await item.loadTransferable(type: PickedMedia.self) {
-                    try UploadManager.shared.enqueue(file: media.url, parentId: parentId, move: true)
+                    try UploadManager.shared.enqueue(file: media.url, parentId: parentId, move: true, modifiedAt: taken)
                 } else if let data = try await item.loadTransferable(type: Data.self) {
                     let ext = item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
-                    try UploadManager.shared.enqueue(data: data, filename: "Fotoğraf \(UploadNames.stamp()).\(ext)", parentId: parentId)
+                    let name = "Fotoğraf \(UploadNames.stamp(taken ?? Date())).\(ext)"
+                    try UploadManager.shared.enqueue(data: data, filename: name, parentId: parentId, modifiedAt: taken)
                 } else {
                     failed += 1
                 }
@@ -148,7 +164,8 @@ struct UploadSourcesModifier: ViewModifier {
                 let scoped = url.startAccessingSecurityScopedResource()
                 defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                 do {
-                    try UploadManager.shared.enqueue(file: url, parentId: parentId)
+                    // Dosyanın Dosyalar'daki tarihi (kopyalamadan önce okunur).
+                    try UploadManager.shared.enqueue(file: url, parentId: parentId, modifiedAt: UploadManager.fileDate(of: url))
                 } catch {
                     self.error = "\(url.lastPathComponent) okunamadı: \(error.localizedDescription)"
                 }
@@ -164,10 +181,10 @@ struct UploadSourcesModifier: ViewModifier {
             switch result {
             case let .photo(image):
                 guard let data = image.jpegData(compressionQuality: 0.9) else { return }
-                try UploadManager.shared.enqueue(data: data, filename: "Fotoğraf \(UploadNames.stamp()).jpg", parentId: parentId)
+                try UploadManager.shared.enqueue(data: data, filename: "Fotoğraf \(UploadNames.stamp()).jpg", parentId: parentId, modifiedAt: Date())
             case let .video(url):
                 let ext = url.pathExtension.isEmpty ? "mov" : url.pathExtension
-                try UploadManager.shared.enqueue(file: url, filename: "Video \(UploadNames.stamp()).\(ext)", parentId: parentId)
+                try UploadManager.shared.enqueue(file: url, filename: "Video \(UploadNames.stamp()).\(ext)", parentId: parentId, modifiedAt: Date())
             case .cancelled:
                 break
             }
@@ -181,7 +198,7 @@ struct UploadSourcesModifier: ViewModifier {
         guard !pages.isEmpty else { return }
         let data = DocumentScanner.pdf(from: pages)
         do {
-            try UploadManager.shared.enqueue(data: data, filename: "Taranan belge \(UploadNames.stamp()).pdf", parentId: parentId)
+            try UploadManager.shared.enqueue(data: data, filename: "Taranan belge \(UploadNames.stamp()).pdf", parentId: parentId, modifiedAt: Date())
         } catch {
             self.error = error.localizedDescription
         }

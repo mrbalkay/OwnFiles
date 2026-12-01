@@ -46,9 +46,9 @@ final class LinkRouter: ObservableObject {
         return nil
     }
 
-    /// Dosyanın değiştirildiği gün (kullanıcının saat diliminde).
+    /// Dosyanın kendi tarihinin günü (fotoğrafın çekildiği gün; kullanıcının saat diliminde).
     static func day(of node: Node) -> String? {
-        guard let d = node.updatedDate else { return nil }
+        guard let d = node.contentDate else { return nil }
         let tz = Session.shared.user?.timezone.flatMap(TimeZone.init(identifier:))
         return AppLinks.day(of: d, timeZone: tz)
     }

@@ -57,7 +57,13 @@ function blobs_gc(): int
                 foreach ([['thumb', 'webp'], ['thumb', 'jpg'], ['pdf', 'pdf'], ['video', 'mp4']] as [$v, $ext]) {
                     @unlink(derived_path($sha, $v, $ext));
                 }
+                if (function_exists('video_variant_paths')) {
+                    foreach (video_variant_paths($sha) as $p) {
+                        @unlink($p); // 720p akış kopyası, +faststart kopyası
+                    }
+                }
                 db_exec('DELETE FROM video_probes WHERE sha256 = ?', [$sha]);
+                db_exec('DELETE FROM content_meta WHERE sha256 = ?', [$sha]);
                 $n++;
             }
         } finally {

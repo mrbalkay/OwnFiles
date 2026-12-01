@@ -208,6 +208,18 @@ struct DetailsView: View {
 
     private var n: Node { current ?? node }
 
+    /// Dosyanın kendi tarihi (çekildiği/oluşturulduğu an) ve kaynağı.
+    private var dateItem: some View {
+        LabeledContent {
+            Text(DateText.long(iso: n.dateISO)).multilineTextAlignment(.trailing).textSelection(.enabled)
+        } label: {
+            Text("Tarih")
+            if n.isFile, let src = n.dateSource {
+                Text(src.title)
+            }
+        }
+    }
+
     var body: some View {
         NavigationStack {
             List {
@@ -223,7 +235,8 @@ struct DetailsView: View {
                     item("Konum", path.isEmpty ? "Dosyalarım" : (["Dosyalarım"] + path.dropLast().map(\.name)).joined(separator: " › "))
                     item("Sahip", n.isOwner ? "Ben" : (n.owner?.name ?? "–"))
                     item("Erişiminiz", n.access.title)
-                    item("Oluşturulma", DateText.long(iso: n.createdAt))
+                    dateItem
+                    item(n.isFile ? "Yüklenme" : "Oluşturulma", DateText.long(iso: n.createdAt))
                     item("Değiştirilme", DateText.long(iso: n.updatedAt))
                     if let versionCount { item("Sürüm sayısı", "\(versionCount)") }
                     item("Paylaşım", n.shared == true ? "Kişilerle paylaşıldı" : (n.isOwner ? "Paylaşılmadı" : "Sizinle paylaşıldı"))

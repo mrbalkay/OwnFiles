@@ -397,12 +397,12 @@ function search_nodes(int $u, array $q): array
     $before = search_date($q['before'] ?? null, 'before', $tz, true);
     foreach ([['>=', $from], ['<', $to], ['>=', $after], ['<', $before]] as [$op, $val]) {
         if ($val !== null) {
-            $where[] = "n.updated_at $op ?";
+            $where[] = NODE_DATE_SQL . " $op ?"; // dosyanın kendi tarihi (content_date ?? created_at; klasörde updated_at)
             $args[] = $val;
             $filtered = true;
         }
     }
-    // day: o yerel günde oluşturulan ya da değiştirilen düğümler (uygulamalar arası "o günün dosyaları").
+    // day: o yerel günün tarihini taşıyan (dosyanın kendi tarihi), o gün oluşturulan ya da değiştirilen düğümler ("o günün dosyaları").
     $day = (string) ($q['day'] ?? '');
     if ($day !== '') {
         if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $day)) {
@@ -410,8 +410,8 @@ function search_nodes(int $u, array $q): array
         }
         $dFrom = search_date($day, 'day', $tz, false);
         $dTo = search_date($day, 'day', $tz, true);
-        $where[] = '((n.created_at >= ? AND n.created_at < ?) OR (n.updated_at >= ? AND n.updated_at < ?))';
-        array_push($args, $dFrom, $dTo, $dFrom, $dTo);
+        $where[] = '((n.content_date >= ? AND n.content_date < ?) OR (n.created_at >= ? AND n.created_at < ?) OR (n.updated_at >= ? AND n.updated_at < ?))';
+        array_push($args, $dFrom, $dTo, $dFrom, $dTo, $dFrom, $dTo);
         $filtered = true;
     }
     $owner = (string) ($q['owner'] ?? '');
@@ -429,7 +429,7 @@ function search_nodes(int $u, array $q): array
     if (!$filtered) {
         return [];
     }
-    $order = " ORDER BY n.kind = 'folder' DESC, n.updated_at DESC LIMIT $limit";
+    $order = " ORDER BY n.kind = 'folder' DESC, " . NODE_DATE_SQL . " DESC LIMIT $limit";
     $cond = implode(' AND ', $where);
     $rows = [];
     // Kendi düğümlerim
@@ -457,7 +457,8 @@ function search_nodes(int $u, array $q): array
             }
         }
     }
-    usort($rows, fn($x, $y) => (($y['kind'] === 'folder') <=> ($x['kind'] === 'folder')) ?: strcmp($y['updated_at'], $x['updated_at']));
+    $date = fn(array $r) => (string) ($r['kind'] === 'folder' ? $r['updated_at'] : ($r['content_date'] ?? $r['created_at']));
+    usort($rows, fn($x, $y) => (($y['kind'] === 'folder') <=> ($x['kind'] === 'folder')) ?: strcmp($date($y), $date($x)));
     return array_slice($rows, 0, $limit);
 }
 

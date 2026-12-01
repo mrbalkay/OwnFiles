@@ -175,7 +175,7 @@ final class SortingTests: XCTestCase {
         let nodes = [node("a", size: 5, updated: "2026-11-01T00:00:00Z"), node("b", size: 50, updated: "2026-11-30T00:00:00Z"),
                      node("c", size: 20, updated: "2026-11-15T00:00:00Z"), node("K", kind: "folder", size: 0)]
         XCTAssertEqual(NodeSorter.sorted(nodes, by: SortOrder(key: .size, ascending: false)).map(\.name), ["K", "b", "c", "a"])
-        XCTAssertEqual(NodeSorter.sorted(nodes, by: SortOrder(key: .updated, ascending: false)).map(\.name), ["K", "b", "c", "a"])
+        XCTAssertEqual(NodeSorter.sorted(nodes, by: SortOrder(key: .date, ascending: false)).map(\.name), ["K", "b", "c", "a"])
         XCTAssertEqual(NodeSorter.sorted(nodes, by: SortOrder(key: .size, ascending: true)).map(\.name), ["K", "a", "c", "b"])
     }
 
@@ -188,7 +188,7 @@ final class SortingTests: XCTestCase {
         let o = SortOrder.default
         XCTAssertEqual(o.toggled(.name), SortOrder(key: .name, ascending: false))
         XCTAssertEqual(o.toggled(.size), SortOrder(key: .size, ascending: false))
-        XCTAssertEqual(SortOrder(key: .updated, ascending: false).query, ["sort": "updated", "dir": "desc"])
+        XCTAssertEqual(SortOrder(key: .date, ascending: false).query, ["sort": "date", "dir": "desc"])
     }
 
     func testSearchFilterQuery() {

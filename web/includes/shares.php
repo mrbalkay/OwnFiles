@@ -222,3 +222,13 @@ function api_share_routes(?array $user, array $body, array $query, string $uuid)
         ['DELETE', '#^/v1/shares/(\d+)$#', fn($m) => api_ok(['share' => share_revoke(api_uid($user), (int) $m[1])])],
     ];
 }
+
+/** Paylaşım sayfasında oynatılacak video (auto kalite; video.php video_pick) ya da null (hazır değil). Yoklamaz. */
+function share_video_pick(array $node): ?array
+{
+    $sha = (string) ($node['blob_sha256'] ?? '');
+    if (!is_sha256($sha) || !is_file(blob_path($sha)) || !function_exists('video_pick')) {
+        return null;
+    }
+    return video_pick($sha, video_probe_get($sha, false), 'auto', (string) $node['mime']);
+}

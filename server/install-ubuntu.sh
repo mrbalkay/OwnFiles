@@ -28,7 +28,7 @@ command -v mysql >/dev/null || { DB_PKG=mysql-server; has_pkg mysql-server || DB
 HEIF_PKG=""
 has_pkg libheif-plugin-libde265 && HEIF_PKG=libheif-plugin-libde265
 apt-get install -y -qq apache2 $DB_PKG php libapache2-mod-php php-cli php-mysql php-gd php-zip php-intl php-mbstring php-xml \
-  ffmpeg libvips-tools $HEIF_PKG poppler-utils util-linux rsync openssl curl
+  ffmpeg libvips-tools $HEIF_PKG poppler-utils libimage-exiftool-perl util-linux rsync openssl curl
 if (( WITH_OFFICE )); then
   apt-get install -y -qq --no-install-recommends libreoffice-core-nogui libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui fonts-dejavu \
     || echo "UYARI: LibreOffice kurulamadı; Office önizlemesi yerine indirme sunulur." >&2
@@ -76,11 +76,14 @@ for u in ownfiles-worker.service ownfiles-cron.service ownfiles-cron.timer; do
   install -m 0644 "$SRC/server/$u" "/etc/systemd/system/$u"
 done
 install -m 0644 "$SRC/server/ownfiles-office.service" /etc/systemd/system/ownfiles-office.service
+install -m 0644 "$SRC/server/ownfiles-video.service" /etc/systemd/system/ownfiles-video.service
 systemctl daemon-reload
 systemctl enable --now ownfiles-cron.timer
 systemctl enable ownfiles-worker.service
 # Office önizlemesi ayrı, ağsız işçide (PrivateNetwork=yes); LibreOffice yoksa kurulmaz.
 if command -v soffice >/dev/null; then systemctl enable ownfiles-office.service; fi
+# Uzun video kodlamaları ayrı işçide; önizlemeler onların arkasında beklemez.
+if command -v ffmpeg >/dev/null; then systemctl enable ownfiles-video.service; fi
 
 echo "==> Tailscale (https://<makine>.<tailnet>.ts.net:$TS_PORT → 127.0.0.1:$PORT)"
 if command -v tailscale >/dev/null && tailscale status >/dev/null 2>&1; then
@@ -98,7 +101,7 @@ Kurulum hazır. Sıradaki adımlar:
        Veritabanı: $DB_NAME   Kullanıcı: $DB_USER   Parola: $DB_PASS
        Depolama klasörü: $STORAGE
        Uygulama adresi: https://$NAME:$TS_PORT
-  2) Kurulumdan sonra işçileri başlatın:  sudo systemctl start ownfiles-worker ownfiles-office
+  2) Kurulumdan sonra işçileri başlatın:  sudo systemctl start ownfiles-worker ownfiles-video ownfiles-office
   3) Bağlantıyla paylaşım (Tailscale kullanmayanlar için):  sudo bash $DEST/server/setup-share.sh
   4) YEDEK (ÖNEMLİ): OwnFiles'ı OwnMemories yedeğine ekleyin → docs/INSTALL.md "Yedek"
 Bu parolayı not alın; tekrar gösterilmeyecek.

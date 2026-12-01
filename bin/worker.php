@@ -1,8 +1,11 @@
 <?php
 /**
  * OwnFiles iş kuyruğu işçisi (sürekli çalışır). systemd: server/ownfiles-worker.service
- *   php bin/worker.php [--once] [--types=office]
- * --types=office: yalnız Office dönüşümleri (ownfiles-office.service, ağsız). Varsayılan: Office hariç her iş.
+ *   php bin/worker.php [--once] [--types=office|video]
+ * --types=office: yalnız Office dönüşümleri (ownfiles-office.service, ağsız).
+ * --types=video: yalnız uzun video kodlamaları (720p akış kopyası, web kopyası; ownfiles-video.service). Bu işçi
+ *   çalışırken genel işçi video işlerini almaz, önizlemeler uzun kodlamaların arkasında beklemez.
+ * Varsayılan: Office hariç her iş (video işçisi çalışıyorsa video işleri de hariç).
  */
 declare(strict_types=1);
 
@@ -17,19 +20,25 @@ foreach ($argv as $a) {
     }
 }
 $office = $types === ['office'];
+$video = $types === ['video'];
+if ($video) {
+    $types = job_types_video();
+}
+$seenKey = $office ? 'office_worker_last_seen' : ($video ? 'video_worker_last_seen' : 'worker_last_seen');
 $stop = false;
 if (function_exists('pcntl_async_signals')) {
     pcntl_async_signals(true);
     pcntl_signal(SIGTERM, function () use (&$stop) { $stop = true; });
     pcntl_signal(SIGINT, function () use (&$stop) { $stop = true; });
 }
-$id = gethostname() . '-' . getmypid();
+$id = ($video ? 'video-' : '') . gethostname() . '-' . getmypid(); // "video-": genel işçi bu işçinin çalıştığını anlar
 fwrite(STDOUT, "[worker $id] başladı\n");
 $idle = 0;
 while (!$stop) {
     try {
+        site_setting_set($seenKey, (string) time()); // video işçisi: uzun iş başlamadan önce de görünür olsun
         $n = jobs_run_for(30, $id, $types);
-        site_setting_set($office ? 'office_worker_last_seen' : 'worker_last_seen', (string) time());
+        site_setting_set($seenKey, (string) time());
         if ($n === 0) {
             if ($once) {
                 break;
@@ -38,7 +47,7 @@ while (!$stop) {
         } else {
             $idle = 0;
         }
-        if (!$office) {
+        if (!$office && !$video) {
             maintenance_daily();
         }
     } catch (Throwable $e) {

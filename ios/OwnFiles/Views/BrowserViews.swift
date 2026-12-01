@@ -1,22 +1,228 @@
 import SwiftUI
 
-/// Düğüm listesi: liste ya da ızgara (M3), bağlam menüsü, kaydırma işlemleri.
+// MARK: - Ortak düğüm etkileşimleri
+
+/// Dosya satırına dokunma, bağlam menüsü (önizlemeli) ve kaydırma işlemleri.
+private struct FileRowInteractions: ViewModifier {
+    let node: Node
+    let siblings: [Node]
+    var trashMode = false
+    @EnvironmentObject private var actions: NodeActionCenter
+
+    func body(content: Content) -> some View {
+        content
+            .onTapGesture { if !trashMode { actions.open(node, siblings: siblings) } }
+            .contextMenu {
+                NodeMenu(node: node, siblings: siblings, trashMode: trashMode)
+            } preview: {
+                NodeContextPreview(node: node)
+            }
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) { trailingSwipe }
+            .swipeActions(edge: .leading) { leadingSwipe }
+    }
+
+    @ViewBuilder
+    private var trailingSwipe: some View {
+        if trashMode {
+            Button(role: .destructive) { actions.purging = node } label: { Label("Sil", systemImage: "trash.slash") }
+            Button { actions.restore(node) } label: { Label("Geri yükle", systemImage: "arrow.uturn.backward") }.tint(.blue)
+        } else {
+            if node.canEdit {
+                Button(role: .destructive) { actions.trash(node) } label: { Label("Çöpe at", systemImage: "trash") }
+            }
+            Button { actions.sheet = .details(node) } label: { Label("Ayrıntılar", systemImage: "info.circle") }.tint(.gray)
+        }
+    }
+
+    @ViewBuilder
+    private var leadingSwipe: some View {
+        if !trashMode {
+            Button { actions.toggleStar(node) } label: {
+                Label(node.isStarred ? "Yıldızı kaldır" : "Yıldız ekle", systemImage: node.isStarred ? "star.slash" : "star")
+            }
+            .tint(.yellow)
+            if node.canEdit {
+                Button { actions.sheet = .link(node) } label: { Label("Paylaş", systemImage: "link") }.tint(.accentColor)
+            }
+        }
+    }
+}
+
+/// Klasör kutucuğuna dokunma ve bağlam menüsü.
+private struct FolderTileInteractions: ViewModifier {
+    let node: Node
+    let siblings: [Node]
+    @EnvironmentObject private var actions: NodeActionCenter
+
+    func body(content: Content) -> some View {
+        content
+            .onTapGesture { actions.open(node, siblings: siblings) }
+            .contextMenu { NodeMenu(node: node, siblings: siblings) }
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { actions.open(node, siblings: siblings) }
+    }
+}
+
+extension View {
+    fileprivate func fileInteractions(_ node: Node, siblings: [Node], trashMode: Bool = false) -> some View {
+        modifier(FileRowInteractions(node: node, siblings: siblings, trashMode: trashMode))
+    }
+
+    fileprivate func folderInteractions(_ node: Node, siblings: [Node]) -> some View {
+        modifier(FolderTileInteractions(node: node, siblings: siblings))
+    }
+}
+
+// MARK: - Klasörler önce gezgin
+
+/// Klasör içeriği iki bölümde: "Klasörler" (kutucuk ızgarası) ve "Dosyalar" (liste ya da ızgara).
+struct NodeBrowser<Header: View>: View {
+    let nodes: [Node]
+    var grid = false
+    var order: Binding<SortOrder>?
+    @ViewBuilder var header: () -> Header
+
+    var body: some View {
+        let sections = NodeSections(nodes)
+        if grid {
+            gridBody(sections)
+        } else {
+            listBody(sections)
+        }
+    }
+
+    private func listBody(_ s: NodeSections) -> some View {
+        List {
+            header()
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+            if !s.folders.isEmpty {
+                Section {
+                    folderGrid(s.folders)
+                        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 12, trailing: 16))
+                        .listRowSeparator(.hidden)
+                } header: {
+                    SectionTitle(text: "Klasörler", count: s.folders.count).textCase(nil)
+                }
+            }
+            if !s.files.isEmpty {
+                Section {
+                    ForEach(s.files) { n in
+                        NodeRow(node: n, siblings: s.files)
+                            .fileInteractions(n, siblings: s.files)
+                            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 8))
+                    }
+                } header: {
+                    filesHeader(count: s.files.count)
+                }
+            }
+            Color.clear.frame(height: 60).listRowSeparator(.hidden)
+        }
+        .listStyle(.plain)
+    }
+
+    private func gridBody(_ s: NodeSections) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                header()
+                if !s.folders.isEmpty {
+                    SectionTitle(text: "Klasörler", count: s.folders.count)
+                    folderGrid(s.folders)
+                        .padding(.bottom, 8)
+                }
+                if !s.files.isEmpty {
+                    filesHeader(count: s.files.count)
+                    LazyVGrid(columns: FolderGrid.fileColumns, alignment: .leading, spacing: 16) {
+                        ForEach(s.files) { n in
+                            NodeGridCell(node: n, siblings: s.files)
+                                .fileInteractions(n, siblings: s.files)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
+            .padding(.bottom, 80)
+        }
+    }
+
+    private func folderGrid(_ folders: [Node]) -> some View {
+        LazyVGrid(columns: FolderGrid.columns, alignment: .leading, spacing: 10) {
+            ForEach(folders) { f in
+                FolderTile(node: f, siblings: folders)
+                    .folderInteractions(f, siblings: folders)
+            }
+        }
+    }
+
+    private func filesHeader(count: Int) -> some View {
+        HStack {
+            SectionTitle(text: "Dosyalar", count: count)
+            Spacer()
+            if let order { SortMenu(order: order) }
+        }
+        .textCase(nil)
+    }
+}
+
+extension NodeBrowser where Header == EmptyView {
+    init(nodes: [Node], grid: Bool = false, order: Binding<SortOrder>? = nil) {
+        self.init(nodes: nodes, grid: grid, order: order, header: { EmptyView() })
+    }
+}
+
+/// "Tarih ↓" biçiminde sıralama menüsü (Dosyalar başlığında).
+struct SortMenu: View {
+    @Binding var order: SortOrder
+
+    var body: some View {
+        Menu {
+            SortButtons(order: $order)
+        } label: {
+            HStack(spacing: 3) {
+                Text(order.key.title)
+                Image(systemName: order.ascending ? "arrow.up" : "arrow.down").font(.caption.weight(.semibold))
+            }
+            .font(.subheadline)
+            .foregroundStyle(Color.accentColor)
+        }
+        .accessibilityLabel("Sırala: \(order.key.title), \(order.ascending ? "artan" : "azalan")")
+    }
+}
+
+struct SortButtons: View {
+    @Binding var order: SortOrder
+
+    var body: some View {
+        ForEach(SortKey.allCases) { k in
+            Button {
+                order = order.toggled(k)
+            } label: {
+                if order.key == k {
+                    Label(k.title, systemImage: order.ascending ? "chevron.up" : "chevron.down")
+                } else {
+                    Text(k.title)
+                }
+            }
+        }
+    }
+}
+
+/// Düz düğüm listesi (arama sonuçları, çöp, bağlantıyla açılanlar): liste ya da ızgara.
 struct NodeListView<Header: View>: View {
     let nodes: [Node]
     var grid = false
     var trashMode = false
     @ViewBuilder var header: () -> Header
-    @EnvironmentObject private var actions: NodeActionCenter
 
     var body: some View {
         if grid {
             ScrollView {
                 header().padding(.horizontal)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 16) {
+                LazyVGrid(columns: FolderGrid.fileColumns, alignment: .leading, spacing: 16) {
                     ForEach(nodes) { n in
                         NodeGridCell(node: n, siblings: nodes, trashMode: trashMode)
-                            .onTapGesture { if !trashMode { actions.open(n, siblings: nodes) } }
-                            .contextMenu { NodeMenu(node: n, siblings: nodes, trashMode: trashMode) }
+                            .fileInteractions(n, siblings: nodes, trashMode: trashMode)
                     }
                 }
                 .padding(.horizontal)
@@ -27,24 +233,8 @@ struct NodeListView<Header: View>: View {
                 header().listRowSeparator(.hidden)
                 ForEach(nodes) { n in
                     NodeRow(node: n, trashMode: trashMode, siblings: nodes)
-                        .onTapGesture { if !trashMode { actions.open(n, siblings: nodes) } }
-                        .contextMenu { NodeMenu(node: n, siblings: nodes, trashMode: trashMode) }
-                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            if trashMode {
-                                Button(role: .destructive) { actions.purging = n } label: { Label("Sil", systemImage: "trash.slash") }
-                                Button { actions.restore(n) } label: { Label("Geri yükle", systemImage: "arrow.uturn.backward") }.tint(.blue)
-                            } else if n.canEdit {
-                                Button(role: .destructive) { actions.trash(n) } label: { Label("Çöpe at", systemImage: "trash") }
-                            }
-                        }
-                        .swipeActions(edge: .leading) {
-                            if !trashMode {
-                                Button { actions.toggleStar(n) } label: {
-                                    Label(n.isStarred ? "Yıldızı kaldır" : "Yıldız ekle", systemImage: n.isStarred ? "star.slash" : "star")
-                                }
-                                .tint(.yellow)
-                            }
-                        }
+                        .fileInteractions(n, siblings: nodes, trashMode: trashMode)
+                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 8))
                 }
                 Color.clear.frame(height: 60).listRowSeparator(.hidden)
             }
@@ -66,41 +256,40 @@ struct ViewOptionsMenu: View {
 
     var body: some View {
         Menu {
-            Section("Sırala") {
-                ForEach(SortKey.allCases) { k in
-                    Button {
-                        order = order.toggled(k)
-                    } label: {
-                        if order.key == k {
-                            Label(k.title, systemImage: order.ascending ? "chevron.up" : "chevron.down")
-                        } else {
-                            Text(k.title)
-                        }
-                    }
+            Section {
+                Picker("Görünüm", selection: $grid) {
+                    Label("Liste", systemImage: "list.bullet").tag(false)
+                    Label("Izgara", systemImage: "square.grid.2x2").tag(true)
                 }
             }
-            Section {
-                Button { grid.toggle() } label: {
-                    Label(grid ? "Liste görünümü" : "Izgara görünümü", systemImage: grid ? "list.bullet" : "square.grid.2x2")
-                }
+            Section("Sırala") {
+                SortButtons(order: $order)
             }
         } label: {
-            Image(systemName: "arrow.up.arrow.down.circle")
+            Image(systemName: "ellipsis.circle")
         }
         .accessibilityLabel("Görünüm ve sıralama")
     }
 }
 
-/// Klasör içeriği (M3): ekmek kırıntısı, sıralama, liste/ızgara, aşağı çekip yenileme, ekleme menüsü.
+/// Görünüm tercihleri (AppStorage) — tüm klasör ekranlarında ortak.
+private struct ViewPrefs {
+    static let gridKey = "view.grid"
+    static let sortKeyKey = "view.sortKey"
+    static let sortAscKey = "view.sortAsc"
+}
+
+/// Klasör içeriği (M3): önce klasörler, sonra dosyalar; ekmek kırıntısı, sıralama, liste/ızgara,
+/// aşağı çekip yenileme, ekleme menüsü.
 struct FolderView: View {
     let folderId: String?
     let title: String
 
     @EnvironmentObject private var session: Session
     @EnvironmentObject private var router: TabRouter
-    @AppStorage("view.grid") private var grid = false
-    @AppStorage("view.sortKey") private var sortKey = SortKey.name.rawValue
-    @AppStorage("view.sortAsc") private var sortAsc = true
+    @AppStorage(ViewPrefs.gridKey) private var grid = false
+    @AppStorage(ViewPrefs.sortKeyKey) private var sortKey = SortKey.name.rawValue
+    @AppStorage(ViewPrefs.sortAscKey) private var sortAsc = true
     @State private var nodes: [Node] = []
     @State private var folder: FolderInfo?
     @State private var folderNode: Node?
@@ -108,7 +297,7 @@ struct FolderView: View {
     @State private var error: String?
     @State private var addSource: AddSource?
 
-    private var order: SortOrder { SortOrder(key: SortKey(rawValue: sortKey) ?? .name, ascending: sortAsc) }
+    private var order: SortOrder { SortOrder(key: SortKey.stored(sortKey), ascending: sortAsc) }
     private var orderBinding: Binding<SortOrder> {
         Binding(get: { order }, set: { sortKey = $0.key.rawValue; sortAsc = $0.ascending })
     }
@@ -118,7 +307,7 @@ struct FolderView: View {
     var body: some View {
         content
             .navigationTitle(folder?.name ?? title)
-            .navigationBarTitleDisplayMode(folderId == nil ? .large : .inline)
+            .navigationBarTitleDisplayMode(.large)
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     ViewOptionsMenu(grid: $grid, order: orderBinding)
@@ -140,7 +329,7 @@ struct FolderView: View {
         if let error, nodes.isEmpty {
             ErrorStateView(message: error) { Task { await load() } }
         } else if !loaded {
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            SkeletonList()
         } else if nodes.isEmpty {
             VStack(spacing: 0) {
                 breadcrumb.padding(.horizontal)
@@ -148,10 +337,17 @@ struct FolderView: View {
                     Label("Bu klasör boş", systemImage: "folder")
                 } description: {
                     Text(canAdd ? "Dosya yüklemek ya da klasör oluşturmak için + düğmesine dokunun." : "Burada henüz bir şey yok.")
+                } actions: {
+                    if canAdd {
+                        Button { addSource = .files } label: { Label("Dosya yükle", systemImage: "square.and.arrow.up") }
+                            .buttonStyle(.borderedProminent)
+                        Button { addSource = .newFolder } label: { Label("Yeni klasör", systemImage: "folder.badge.plus") }
+                            .buttonStyle(.bordered)
+                    }
                 }
             }
         } else {
-            NodeListView(nodes: nodes, grid: grid) { breadcrumb }
+            NodeBrowser(nodes: nodes, grid: grid, order: orderBinding) { breadcrumb }
         }
     }
 
@@ -162,7 +358,7 @@ struct FolderView: View {
                 HStack(spacing: 4) {
                     Button("Dosyalarım") { router.jump(to: nil) }
                     ForEach(Array(path.enumerated()), id: \.element.id) { i, item in
-                        Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary)
+                        Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
                         if i == path.count - 1 {
                             Text(item.name).foregroundStyle(.secondary)
                         } else {
@@ -172,6 +368,8 @@ struct FolderView: View {
                 }
                 .font(.footnote)
                 .lineLimit(1)
+                .buttonStyle(.borderless)
+                .padding(.vertical, 4)
             }
         }
     }
@@ -246,19 +444,20 @@ struct NodeCollectionView: View {
     let source: Source
     @EnvironmentObject private var session: Session
     @EnvironmentObject private var actions: NodeActionCenter
-    @AppStorage("view.grid") private var grid = false
-    @AppStorage("view.sortKey") private var sortKey = SortKey.name.rawValue
-    @AppStorage("view.sortAsc") private var sortAsc = true
+    @AppStorage(ViewPrefs.gridKey) private var grid = false
+    @AppStorage(ViewPrefs.sortKeyKey) private var sortKey = SortKey.name.rawValue
+    @AppStorage(ViewPrefs.sortAscKey) private var sortAsc = true
     @State private var nodes: [Node] = []
     @State private var loaded = false
     @State private var error: String?
     @State private var unsupported = false
     @State private var confirmEmpty = false
 
-    private var order: SortOrder { SortOrder(key: SortKey(rawValue: sortKey) ?? .name, ascending: sortAsc) }
+    private var order: SortOrder { SortOrder(key: SortKey.stored(sortKey), ascending: sortAsc) }
     private var orderBinding: Binding<SortOrder> {
         Binding(get: { order }, set: { sortKey = $0.key.rawValue; sortAsc = $0.ascending })
     }
+    private var sortable: Bool { source == .starred || source == .sharedWithMe }
 
     var body: some View {
         content
@@ -287,26 +486,30 @@ struct NodeCollectionView: View {
         if let error, nodes.isEmpty {
             ErrorStateView(message: error) { Task { await load() } }
         } else if !loaded {
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            SkeletonList(folders: sortable)
         } else if unsupported {
             ContentUnavailableView("Henüz desteklenmiyor", systemImage: source.symbol,
                                    description: Text("Sunucunuz bu özelliği desteklemiyor; OwnFiles sunucusunu güncelleyin."))
         } else if nodes.isEmpty {
             ContentUnavailableView(source.emptyTitle, systemImage: source.symbol, description: Text(source.emptyText))
         } else {
-            NodeListView(nodes: nodes, grid: source == .trash ? false : grid, trashMode: source == .trash)
+            if sortable {
+                NodeBrowser(nodes: nodes, grid: grid, order: orderBinding)
+            } else {
+                NodeListView(nodes: nodes, grid: source == .trash ? false : grid, trashMode: source == .trash)
+            }
         }
     }
 
     private func resort() {
-        if source == .starred || source == .sharedWithMe { nodes = NodeSorter.sorted(nodes, by: order) }
+        if sortable { nodes = NodeSorter.sorted(nodes, by: order) }
     }
 
     private func load() async {
         guard let client = session.client else { return }
         do {
             let list = try await client.nodes(source.path)
-            nodes = (source == .starred || source == .sharedWithMe) ? NodeSorter.sorted(list, by: order) : list
+            nodes = sortable ? NodeSorter.sorted(list, by: order) : list
             error = nil
             unsupported = false
         } catch let e as APIError where source == .sharedWithMe && e.isMissingEndpoint {
@@ -346,7 +549,7 @@ struct HomeView: View {
             if let error, recent.isEmpty, folders.isEmpty {
                 ErrorStateView(message: error) { Task { await load() } }
             } else if !loaded {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                SkeletonList()
             } else if recent.isEmpty && folders.isEmpty {
                 ContentUnavailableView("Hoş geldiniz", systemImage: "house",
                                        description: Text("Dosyalar sekmesinden yükleme yaptığınızda son dosyalarınız burada görünür."))
@@ -359,7 +562,7 @@ struct HomeView: View {
                                     ForEach(folders) { f in
                                         Button { actions.open(f, siblings: folders) } label: {
                                             HStack(spacing: 8) {
-                                                Image(systemName: "folder.fill").foregroundStyle(Color(hex: f.color) ?? .secondary)
+                                                Image(systemName: "folder.fill").foregroundStyle(f.iconTint)
                                                 Text(f.name).lineLimit(1)
                                             }
                                             .padding(.horizontal, 12)
@@ -471,7 +674,7 @@ struct SearchResultsView: View {
                 Menu {
                     Button("Herhangi bir zaman") { filter.modified = nil }
                     ForEach(SearchFilter.Modified.allCases) { m in Button(m.title) { filter.modified = m } }
-                } label: { chip(filter.modified?.title ?? "Değiştirilme", active: filter.modified != nil) }
+                } label: { chip(filter.modified?.title ?? "Tarih", active: filter.modified != nil) }
                 Menu {
                     Button("Herkes") { filter.owner = nil }
                     ForEach(SearchFilter.Owner.allCases) { o in Button(o.title) { filter.owner = o } }

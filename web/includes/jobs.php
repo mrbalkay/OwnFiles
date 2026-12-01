@@ -23,9 +23,10 @@ function job_claim(string $workerId, ?array $types = null): ?array
 {
     $now = now_utc();
     // Çöken işçilerin (ör. PHP bellek hatası) işleri: deneme hakkı varsa kuyruğa döner, yoksa başarısız olur.
-    // Video dönüştürme saatler sürebilir: onun eşiği kendi süre sınırından türetilir.
+    // Video dönüştürme (transcode/proxy/remux) saatler sürebilir: eşiği kendi süre sınırından türetilir.
     $long = defined('VIDEO_TRANSCODE_TIMEOUT') ? VIDEO_TRANSCODE_TIMEOUT + 600 : JOB_STALE_SECONDS;
-    $staleSql = "SELECT * FROM jobs WHERE status = 'running' AND ((type <> 'transcode' AND locked_at < ?) OR (type = 'transcode' AND locked_at < ?)) LIMIT 50";
+    $longTypes = "'transcode','proxy','remux'";
+    $staleSql = "SELECT * FROM jobs WHERE status = 'running' AND ((type NOT IN ($longTypes) AND locked_at < ?) OR (type IN ($longTypes) AND locked_at < ?)) LIMIT 50";
     foreach (db_all($staleSql, [gmdate('Y-m-d H:i:s', time() - JOB_STALE_SECONDS), gmdate('Y-m-d H:i:s', time() - $long)]) as $stale) {
         job_fail($stale, 'İşçi yanıt vermeden durdu (zaman aşımı veya bellek hatası)', 0);
     }
@@ -79,17 +80,48 @@ function job_handlers(): array
     }
     if (function_exists('job_transcode')) {
         $h['transcode'] = 'job_transcode'; // tarayıcı için video kopyası (video.php)
+        $h['proxy'] = 'job_video_proxy';   // 720p akış kopyası
+        $h['remux'] = 'job_video_remux';   // kayıpsız +faststart kopyası
+    }
+    if (function_exists('job_meta')) {
+        $h['meta'] = 'job_meta'; // dosyanın kendi tarihi (dates.php)
     }
     return array_merge($h, $GLOBALS['__of_job_handlers_extra'] ?? []);
 }
 
-/** $budgetSec süresince iş işler; işlenen iş sayısını döner. */
-/** Genel işçinin (ve cron'un) aldığı iş türleri: Office dönüşümleri hariç her şey. */
-function job_types_general(): array
+/**
+ * Uzun video işleri (yeniden kodlama; saatler sürebilir): ayrı video işçisi (ownfiles-video.service, --types=video) varsa
+ * onundur. Kayıpsız +faststart kopyası (remux) saniyeler sürer ve genel işçide kalır: "Orijinal" uzun bir kodlamayı beklemez.
+ */
+function job_types_video(): array
 {
-    return array_values(array_diff(array_keys(job_handlers()), ['office']));
+    return ['proxy', 'transcode'];
 }
 
+/** Video işçisi çalışıyor mu: son 3 dakikada görüldü ya da şu an bir iş işliyor (kimliği "video-" ile başlar). */
+function job_video_worker_alive(): bool
+{
+    // Doğrudan okunur: uzun süren işçide site_setting önbelleği bayat olabilir.
+    if (time() - (int) db_val("SELECT value FROM site_settings WHERE `key` = 'video_worker_last_seen'") < 180) {
+        return true;
+    }
+    return db_val("SELECT 1 FROM jobs WHERE status = 'running' AND locked_by LIKE 'video-%' LIMIT 1") !== null;
+}
+
+/**
+ * Genel işçinin (ve cron'un) aldığı iş türleri: Office dönüşümleri hariç her şey. Video işçisi çalışıyorsa uzun
+ * video işleri de hariç: dakikalar süren bir 720p kodlaması yeni yüklemelerin önizlemelerini ve tarihlerini bekletmez.
+ */
+function job_types_general(): array
+{
+    $skip = ['office'];
+    if (job_video_worker_alive()) {
+        $skip = array_merge($skip, job_types_video());
+    }
+    return array_values(array_diff(array_keys(job_handlers()), $skip));
+}
+
+/** $budgetSec süresince iş işler; işlenen iş sayısını döner. */
 function jobs_run_for(int $budgetSec, string $workerId, ?array $types = null): int
 {
     $deadline = microtime(true) + $budgetSec;
@@ -124,9 +156,32 @@ function job_time_left(): float
     return max(0.0, (float) ($GLOBALS['__of_job_deadline'] ?? (microtime(true) + 60)) - microtime(true));
 }
 
+/**
+ * Şema 5'e geçişten sonra bir kez (işçi/cron): var olan dosyaların kendi tarihi (dates_backfill) ve videoların hızlı
+ * oynatma kopyaları (videos_queue_missing) için işler. İşler düşük öncelikli; önizlemeleri bekletmez.
+ */
+function media_backfill_once(): void
+{
+    if ((int) site_setting('media_backfill_version', '0') >= 5) {
+        return;
+    }
+    site_setting_set('media_backfill_version', '5');
+    try {
+        if (function_exists('dates_backfill')) {
+            dates_backfill();
+        }
+        if (function_exists('videos_queue_missing')) {
+            videos_queue_missing();
+        }
+    } catch (Throwable $e) {
+        app_log('jobs', 'Geri doldurma: ' . $e->getMessage());
+    }
+}
+
 /** Bakım: günde bir çöp temizliği ve süresi geçmiş yüklemeler. */
 function maintenance_daily(): void
 {
+    media_backfill_once();
     $last = (int) site_setting('maintenance_last', '0');
     if (time() - $last < 86400) {
         return;

@@ -35,7 +35,9 @@ web/                  document root
     serve.php         güvenli dosya sunumu (Range)
     zip.php           klasörü zip olarak indirme
     previews.php      önizleme işleri (vips, ffmpeg, pdftoppm, soffice)
-    video.php         tarayıcı için video: ffprobe yoklaması, H.264 web kopyası (transcode işi), nodes/{id}/video
+    dates.php         dosyanın kendi tarihi: EXIF/HEIC, video creation_time, PDF, Office, dosya adı, istemci tarihi (meta işi)
+    video.php         hızlı video: ffprobe yoklaması, 720p akış kopyası (proxy), +faststart kopyası (remux),
+                      H.264 web kopyası (transcode), nodes/{id}/video?quality=
     shares.php        bağlantıyla paylaşım
     apps.php          kardeş uygulamaların web adresleri (docs/INTEGRATION.md)
     pair.php          QR ile mobil eşleştirme kodları
@@ -44,7 +46,7 @@ web/                  document root
     api.php           yönlendirici ve uç işleyicileri
   install/schema.sql  şema · install/migrations/NNN_*.sql
   lang/{tr,en}/*.php  çeviriler
-bin/                  worker.php · cron.php · export.php · transcode-videos.php
+bin/                  worker.php · cron.php · export.php · transcode-videos.php · backfill-dates.php
 server/               Ubuntu kurulumu, Apache/systemd birimleri, Tailscale paylaşım kurulumu
 tests/                php tests/run.php
 ```
@@ -58,7 +60,9 @@ tests/                php tests/run.php
 | `blobs/aa/bb/<sha256>` | İçerik. Özete göre tek kopya (`blobs.ref_count` = kullanan sürüm sayısı); asla değiştirilmez. Sayaç 0 olup 24 saat geçince GC siler |
 | `derived/thumb/aa/<sha256>.webp\|jpg` | 360 px küçük resim (yeniden üretilebilir, yedeğe girmez) |
 | `derived/pdf/aa/<sha256>.pdf` | Office belgesinin PDF hali |
-| `derived/video/aa/<sha256>.mp4` | Tarayıcıda oynatılamayan videonun H.264/AAC web kopyası (§6 `transcode`; orijinal korunur) |
+| `derived/video/aa/<sha256>-720.mp4` | Videonun 720p H.264/AAC **akış kopyası** (§6 `proxy`; "auto" kalite) |
+| `derived/video/aa/<sha256>-fs.mp4` | Oynatılabilir ama moov atomu sonda olan MP4/MOV'un kayıpsız `+faststart` kopyası (§6 `remux`; "original" kalite) |
+| `derived/video/aa/<sha256>.mp4` | Tarayıcıda oynatılamayan videonun tam çözünürlüklü H.264/AAC web kopyası (§6 `transcode`; yalnız "original" istenince) |
 | `uploads/<id>.part` | Yarım yüklemeler (48 saat) |
 | `tmp/` `logs/` `sessions/` | Geçici dosyalar (zip'ler 1 saat), günlükler, PHP oturumları |
 
@@ -69,14 +73,17 @@ Blob yazımı: kaynak özeti her zaman yeniden hesaplanır → `tmp/`'ye kopya �
 - `users` (quota_bytes NULL = sınırsız; used_bytes = tüm sürümler + çöp), `api_tokens` (platform `ios`/`windows`), `site_settings`, `rate_limits`, `audit_log`, `jobs`, `uploads`
 - `video_probes` (şema 4) — sha256 PK; ffprobe sonucu: container (`mp4` = MP4/MOV/M4V, `webm` = WebM/MKV, diğer), vcodec, acodec,
   pix_fmt, width, height, duration, playable, probed_at. İçeriğe bağlıdır, bir kez yoklanır; blob GC siler
+- `content_meta` (şema 5) — sha256 PK; içerikten okunan tarih: taken_at (UTC, NULL = dosyada tarih yok), source
+  (`exif`/`video`/`pdf`/`office`), extracted_at. İçeriğe bağlıdır (kopyalar ve aynı içerikli sürümler paylaşır); blob GC siler
 - `pair_codes` (şema 3) — QR ile eşleştirme: user_id, code_hash (sha256), created_at, expires_at (+5 dk), used_at, device_name (docs/INTEGRATION.md §5)
 - `blobs` — sha256 PK, size, ref_count, released_at, verified_at
 - `nodes` — id (UUID), user_id (**sahip**), parent_id (NULL = kök), kind `folder`/`file`/`shortcut`, name, name_key (NFC + harf katlama, `İ`→`i`),
   current_version_id, size, mime, is_starred (sahibin yıldızı), trashed_at, trashed_root (kullanıcının çöpe attığı kök mü),
   color (klasör rengi), description (≤ 1000), shortcut_target_id (kısayolun hedefi), created_by (oluşturan; paylaşılan ağaçta
-  düzenleyen olabilir), version (iyimser kilit).
+  düzenleyen olabilir), version (iyimser kilit), content_date + content_date_source (şema 5; dosyanın kendi tarihi, §3.1).
   `live_key` (üretilmiş sütun) ile **aynı klasörde çöpte olmayan iki düğüm aynı ada sahip olamaz** (büyük/küçük harf ve NFC/NFD duyarsız).
-- `file_versions` — id, node_id, blob_sha256, size, created_at, created_by, source (`web`/`ios`/`windows`/`app`/`restore`/`import`)
+- `file_versions` — id, node_id, blob_sha256, size, created_at, created_by, source (`web`/`ios`/`windows`/`app`/`restore`/`import`),
+  client_modified_at (şema 5; istemcinin bildirdiği özgün değiştirilme zamanı — `uploads.modified_at`'ten)
 - `changes` — seq (artan), user_id, node_id, op `create|update|rename|move|trash|restore|delete`, at
 - `shares` — user_id (düğümün sahibi), created_by (oluşturan: sahip ya da düzenleyen), token_hash (sha256), password_hash, expires_at,
   allow_download, revoked_at, access_count. Bağlantıyı sahip her zaman, oluşturan düzenleyen yalnız düğümde düzenleyen rolü
@@ -86,6 +93,28 @@ Blob yazımı: kaynak özeti her zaman yeniden hesaplanır → `tmp/`'ye kopya �
 - `node_activity` — id, node_id, user_id (yapan), action, detail, at — etkinlik paneli ve Ana sayfa önerileri
   (şema 2'ye geçişte `changes`'tan doldurulur; `update` → `edit`)
 - `node_stars` — (user_id, node_id) — sahip olmayanların kişisel yıldızları
+
+### 3.1 Dosyanın kendi tarihi (şema 5)
+Listeler, sıralama (`sort=date`) ve tarih filtreleri dosyanın kopyalandığı/yüklendiği günü değil **kendi tarihini** kullanır:
+`nodes.content_date` (UTC) ve kaynağı `content_date_source`, öncelik sırasıyla:
+
+| Kaynak | Nereden |
+|---|---|
+| `exif` | Fotoğraf EXIF DateTimeOriginal (+OffsetTimeOriginal; yoksa DateTimeDigitized). HEIC dahil: exiftool (varsa) → PHP exif (JPEG/TIFF) → yerleşik TIFF/EXIF ayrıştırıcı (dosyada `Exif\0\0` arar) → ffprobe etiketleri |
+| `video` | ffprobe: `com.apple.quicktime.creationdate` → format/akış `creation_time` |
+| `pdf` | `/CreationDate` (pdfinfo varsa o; yoksa dosyanın ilk/son 2 MB'ı; XMP `xmp:CreateDate`) |
+| `office` | OOXML `docProps/core.xml` `dcterms:created`; ODF `meta.xml` `meta:creation-date` |
+| `filename` | Ad kalıpları: `FILE220308-184825` (araç kamerası), `IMG_20220308_184825`, `PXL_…`, `2022-03-08 18.48.25`, `Screenshot_2022-03-08-18-48-25`; yalnız tarih (`VID-20220308-WA0001`, `2022-03-08`) → yerel öğlen |
+| `client` | Yüklemede istemcinin bildirdiği `modified_at` (web: `File.lastModified`; iOS: dosyanın tarihi / PHAsset creationDate) |
+| `upload` | Güncel sürümün yüklendiği an |
+
+- Saat dilimi olmayan tarihler yerel saat sayılır: `config('dates.timezone')`, varsayılan `Europe/Istanbul`. 1971 öncesi ve
+  gelecekteki (yarından sonra) değerler yok sayılır.
+- Ad/istemci/yükleme tarihi dosya yazılırken hemen hesaplanır; içerikten okuma `meta` işiyle yapılır (§6) ve bitince aynı
+  içeriği kullanan tüm düğümler güncellenir. Yeniden adlandırma ad tarihini yeniden hesaplar; kopya kaynağın tarihini taşır.
+  Tarih değişimi `version`/`updated_at`/değişiklik akışını değiştirmez (`updated_at` etkinlik zamanı olarak kalır: `recent`).
+- Var olan dosyalar: şema 5'e geçince işçi/cron bir kez kendiliğinden doldurur (`site_settings.media_backfill_version`);
+  elle `php bin/backfill-dates.php [--dry-run]`; Yönetim → "Önizlemeleri yeniden üret" de eksik `meta` işlerini koyar.
 
 ### Erişim (kişilerle paylaşım)
 - Bir düğüme erişim = sahibi olmak **ya da** düğümün kendisine veya bir üst klasörüne üyelik; birden çok üyelikte en yüksek rol.
@@ -124,10 +153,14 @@ Blob yazımı: kaynak özeti her zaman yeniden hesaplanır → `tmp/`'ye kopya �
 ```json
 {"id":"uuid","parent_id":"uuid|null","kind":"file","name":"Kira Sözleşmesi.pdf","size":123456,"mime":"application/pdf",
  "is_starred":false,"trashed_at":null,"created_at":"2026-11-30T10:00:00Z","updated_at":"2026-11-30T10:00:00Z",
+ "date":"2022-03-08T15:48:25Z","date_source":"exif",
  "version":3,"has_preview":true,
  "owner":{"id":1,"name":"Ayşe"},"access":"owner","shared":false,"color":null,"description":null,
  "shortcut_target_id":null,"comment_count":0}
 ```
+- `date`: dosyanın kendi tarihi (`content_date`; yoksa `created_at`), ISO `Z`. İstemciler listede "Tarih" olarak bunu gösterir;
+  yükleme tarihi (`created_at`) ayrıntılar panelindedir. `date_source`: `exif`/`video`/`pdf`/`office`/`filename`/`client`/`upload`
+  ya da null (klasör, kısayol, henüz hesaplanmamış).
 - `access`: isteği yapanın rolü (`owner`/`editor`/`commenter`/`viewer`). `shared`: düğümün kendisine en az bir üye eklenmiş mi.
   `is_starred`: isteği yapanın yıldızı (sahip olmayan için kişisel). `kind:"shortcut"` için `shortcut_target_id` hedefi
   gösterir; istemci hedefi açar (`GET nodes/{target}`), hedef silinmiş/erişilemezse 404 → "bulunamadı".
@@ -146,7 +179,7 @@ Blob yazımı: kaynak özeti her zaman yeniden hesaplanır → `tmp/`'ye kopya �
 | POST | `auth/pair` | `{code,device_name,platform:"ios"}` (girişsiz) | `{token,user}` (IP başına 10 deneme/15 dk); geçersiz/süresi dolmuş/kullanılmış kod 401 `invalid_code` |
 | POST | `auth/logout` | – | `{ok}` |
 | GET | `me` | – | `{user}` |
-| GET | `nodes` | `parent=<id\|root>`, `sort=name\|size\|updated`, `dir=asc\|desc` | `{folder:{id,name,path:[{id,name}]}\|null, nodes:[Node]}` — klasörler önce |
+| GET | `nodes` | `parent=<id\|root>`, `sort=name\|size\|updated\|date`, `dir=asc\|desc` | `{folder:{id,name,path:[{id,name}]}\|null, nodes:[Node]}` — klasörler önce |
 | POST | `folders` | `{parent_id?,name}` | 201 `{node}` |
 | GET | `nodes/{id}` | – | `{node, path}` (çöpteki de) |
 | PATCH | `nodes/{id}` | `{name?, parent_id?, is_starred?, color?, description?, if_version?}` | `{node}` — `parent_id` anahtarı varsa taşır (null = kök); `color`/`description` null ya da "" temizler |
@@ -156,7 +189,8 @@ Blob yazımı: kaynak özeti her zaman yeniden hesaplanır → `tmp/`'ye kopya �
 | POST | `trash/empty` | – | `{purged}` |
 | GET | `nodes/{id}/content` | `inline=1` | dosya; satır içi yalnız güvenli türler (§5) |
 | GET | `nodes/{id}/thumb` | – | görüntü; yoksa 202 + SVG yer tutucu |
-| GET | `nodes/{id}/video` | – | oynatmak için video (Range): web kopyası varsa o (`video/mp4`); yoksa tarayıcının oynatabildiği orijinal (MOV da `video/mp4` türüyle); oynatılamıyorsa 202 `{status:"transcoding"}` (dönüştürme işi kuyruğa konur; istemci 5 sn'de bir yeniden sorar); ffmpeg yoksa ya da dosyada video akışı yoksa 409 `{status:"unsupported"}`, dönüştürme kalıcı başarısızsa 409 `{status:"failed"}`. Erişim `content` ile aynı (görüntüleyen). İndirme için `content` (orijinal) kullanılır |
+| GET | `nodes/{id}/video` | `quality=auto\|original` (varsayılan `auto`) | oynatmak için video (Range), `X-Video-Variant: proxy\|web\|faststart\|original` başlığıyla. **auto**: 720p akış kopyası → (varsa) web kopyası → `+faststart` kopya → tarayıcının oynatabildiği orijinal (MOV da `video/mp4`); hiçbiri yoksa 202 `{status:"transcoding"}` (akış kopyası işi konur; istemci 5 sn'de bir yeniden sorar). **original**: `+faststart` kopya → oynatılabilir orijinal; oynatılamıyorsa tam çözünürlüklü web kopyası, yoksa `transcode` işi + 202. ffmpeg yoksa ya da dosyada video akışı yoksa 409 `{status:"unsupported"}`, ilgili iş kalıcı başarısızsa 409 `{status:"failed"}`; başka `quality` 422 `field=quality`. Erişim `content` ile aynı (görüntüleyen). İndirme için `content` (orijinal); poster için `thumb` |
+| GET | `nodes/{id}/video/info` | – | `{auto, original, proxy, playable, width, height, duration, vcodec}` — `auto`/`original`: o kalitede şu an sunulacak tür (`proxy`/`web`/`faststart`/`original`) ya da null (hazır değil); `proxy`: `ready`/`pending`/`failed`/`not_needed`/`none`. Dosya göndermez, iş koymaz |
 | GET | `nodes/{id}/pdf` | – | Office belgesinin PDF'i; hazırlanıyorsa 202 `{status:"pending"}`; araç yoksa 404 `no_preview` |
 | GET | `nodes/{id}/versions` | – | `{versions:[Version]}` yeni önce |
 | POST | `nodes/{id}/versions/{vid}/restore` | – | `{node}` |
@@ -167,7 +201,7 @@ Blob yazımı: kaynak özeti her zaman yeniden hesaplanır → `tmp/`'ye kopya �
 | GET | `changes` | `cursor` (0 = baştan), `limit≤5000` | `{changes:[{seq,node_id,op,at,node\|null}], cursor, more}` — eşitleme istemcileri için |
 | POST | `zip` | `{ids}` | `{download:"zip/<token>", name, size}` (toplam ≤ `zip.max_bytes`, 4 GB) |
 | GET | `zip/{token}` | `name=` | zip (1 saat geçerli, yalnız oluşturan kullanıcı) |
-| POST | `uploads` | `{filename, size, parent_id?, sha256?, relative_path?, on_conflict?:"version"\|"keep_both"\|"fail", target_node_id?, if_version?}` | 201 `{id, chunk_size:52428800, received:0}` — kullanıcının kendi dosyalarında aynı `sha256`+boyut varsa 200 `{id:null, complete:{status,node}}` (içerik gönderilmez) |
+| POST | `uploads` | `{filename, size, parent_id?, sha256?, relative_path?, on_conflict?:"version"\|"keep_both"\|"fail", target_node_id?, if_version?, modified_at?}` | 201 `{id, chunk_size:52428800, received:0}` — kullanıcının kendi dosyalarında aynı `sha256`+boyut varsa 200 `{id:null, complete:{status,node}}` (içerik gönderilmez) |
 | PUT | `uploads/{id}?offset=N[&complete=1]` | ham bayt (≤ 50 MB) veya `Content-Range` | `{received}` (+`complete`) |
 | GET | `uploads/{id}` | – | `{received}` |
 | POST | `uploads/{id}/complete` | – | `{status:"created"\|"versioned"\|"unchanged"\|"renamed"\|"conflict_copy", node}` |
@@ -189,15 +223,18 @@ Blob yazımı: kaynak özeti her zaman yeniden hesaplanır → `tmp/`'ye kopya �
 | PUT | `nodes/{id}/text` | `{content, if_version?}` (JSON) | `{node}` — sürüm tutmazsa 409 `version_conflict` (+`node`); güncel sürümü aynı kişi son 60 sn'de oluşturduysa o sürüm güncellenir, değilse yeni sürüm; içerik aynıysa değişmez |
 | POST | `nodes/{id}/copy-here` | – | 201 `{node}` — aynı klasörde `ad (kopya).uz`; o klasörde düzenleme yetkisi yoksa kendi köküme |
 
-`relative_path` (`Tatil/Belgeler`) klasör yüklemesi içindir: eksik klasörler oluşturulur. `target_node_id`+`if_version` eşitleme
+`modified_at`: dosyanın özgün değiştirilme/oluşturulma zamanı — ISO-8601 (`2022-03-08T15:48:25Z`) ya da milisaniye Unix zamanı
+(web `File.lastModified`); dosyanın tarihi için `client` kaynağıdır (§3.1). Çözülemeyen değer 422 `field=modified_at`; 1971 öncesi
+ya da gelecek yok sayılır. `relative_path` (`Tatil/Belgeler`) klasör yüklemesi içindir: eksik klasörler oluşturulur. `target_node_id`+`if_version` eşitleme
 istemcileri içindir: sürüm tutmazsa dosya ezilmez, `ad (çakışan kopya YYYY-MM-DD HH.MM).uz` oluşur.
 
 ### 4.1 Arama filtreleri
 - `type`: `folder`, `document` (doc, docx, odt, rtf, txt, md), `spreadsheet` (xls, xlsx, ods, csv), `presentation` (ppt, pptx, odp),
   `pdf`, `image`, `video`, `audio` (MIME öneki), `archive` (zip, 7z, rar, gz, tar), `shortcut`. Başka değer 422 `field=type`.
 - `modified`: `today` · `7d` · `30d` · `this_year` · `last_year` (gün/yıl sınırları kullanıcının saat diliminde). `after`/`before`:
-  `YYYY-MM-DD` (before o günü kapsar) ya da ISO-8601 an. `day`: `YYYY-MM-DD` — o yerel günde oluşturulan **ya da** değiştirilen
-  düğümler (uygulamalar arası "o günün dosyaları").
+  `YYYY-MM-DD` (before o günü kapsar) ya da ISO-8601 an. Üçü de düğümün **tarihine** (`date` = dosyanın kendi tarihi, §3.1) bakar.
+  `day`: `YYYY-MM-DD` — kendi tarihi o yerel günde olan, o gün oluşturulan **ya da** değiştirilen düğümler (uygulamalar arası
+  "o günün dosyaları"). Sonuçlar klasörler önce, tarihe göre yeniden eskiye.
 - `owner`: `me` (kendi düğümlerim) · `others` (bana paylaşılanlar); yoksa ikisi. `starred=1`. `in=<klasör>`: o klasörün alt ağacı.
 - `q` boşken en az bir filtre gerekir; hiçbiri yoksa `{nodes:[]}`.
 
@@ -215,9 +252,19 @@ istemcileri içindir: sürüm tutmazsa dosya ezilmez, `ad (çakışan kopya YYYY
 - Rol farkındalığı: menü, seçim çubuğu ve klasör düğmeleri düğümün `access` alanına göre gösterilir (görüntüleyen: aç/indir/
   kopyala/kısayol/yıldız/yorumları oku; yorumcu: + yorum; düzenleyen: + yükle, yeni klasör, yeniden adlandır, taşı, çöpe at,
   paylaş, bağlantıyı kopyala, renk/açıklama, yeni sürüm). Sunucu her işlemi yine kendisi denetler.
-- Video görüntüleyicide `nodes/{id}/video` ile oynatılır: 202 iken "Video tarayıcı için hazırlanıyor…" gösterilir ve 5 sn'de bir
-  yeniden sorulur; 409 ya da `<video>` öğesinin `error` olayında "Bu video tarayıcıda oynatılamıyor" ve "İndir" (orijinal).
-  Paylaşım sayfası (`/f/`) web kopyası varsa `<video>` için onu (`?a=video`) kullanır.
+- Açılış ekranı `#/files` (Dosyalarım, kök klasör); kenar çubuğunda ilk öğe. Ana sayfa (`#/home`, önerilenler) ikinci sırada.
+  Her klasör görünümünde (ve `shared`) önce **Klasörler** (kartlar), sonra **Dosyalar** (liste; araç çubuğundan ızgara) bölümü;
+  sıralama (Ad/Tarih/Boyut, artan/azalan) iki bölüme birlikte uygulanır (`GET nodes?sort=name|date|size`). Sayfa değişiminde istek
+  150 ms'yi aşarsa iskelet satırlar gösterilir.
+- Listelerde "Tarih" sütunu dosyanın kendi tarihidir (`date`, §3.1; klasörde `updated_at`); ipucunda tam tarih ve kaynağı
+  (`date_source`: "Fotoğrafın çekildiği tarih", "Cihazdaki dosya tarihi"…). Ayrıntılar panelinde Tarih + kaynak, Yüklenme
+  (`created_at`) ve Son değişiklik (`updated_at`). Yükleme `modified_at` olarak `File.lastModified` gönderir.
+- Video görüntüleyicide `nodes/{id}/video?quality=auto|original` ile oynatılır, poster `thumb`, `preload=metadata`: 202 iken
+  "Video tarayıcı için hazırlanıyor…" gösterilir ve 5 sn'de bir yeniden sorulur; 409 ya da `<video>` öğesinin `error` olayında
+  "Bu video tarayıcıda oynatılamıyor" ve "İndir" (orijinal). `video/info` `auto:"proxy"` dönerse üst çubukta **Önizleme / Orijinal**
+  seçicisi çıkar (varsayılan Önizleme = 720p akış kopyası; seçim tarayıcıda hatırlanır, geçişte oynatma saniyesi korunur);
+  akış kopyası hazırlanıyorsa (`proxy:"pending"`) kısa bir "Önizleme hazırlanıyor…" notu gösterilir.
+  Paylaşım sayfası (`/f/`) `<video>` için `?a=video` (auto ile aynı seçim; yoksa `raw`) ve küçük resmi poster olarak kullanır.
 - Kısayol (`kind:"shortcut"`) açılınca `GET nodes/{shortcut_target_id}`; 404 → "Kısayolun hedefi bulunamadı".
 - Metin düzenleyici yazmayı bırakınca ~1,2 sn sonra `PUT nodes/{id}/text` (`if_version`) gönderir; 409'da kaydetmeyi durdurur.
 - Kullanıcı metinleri (ad, yorum, açıklama, etkinlik ayrıntısı) her zaman `textContent` ile yazılır; `innerHTML` yalnız sabit SVG simgeleri içindir.
@@ -234,15 +281,28 @@ istemcileri içindir: sürüm tutmazsa dosya ezilmez, `ad (çakışan kopya YYYY
 ## 6. İş kuyruğu ve bakım
 
 - `preview` — küçük resim (vips → GD; ffmpeg; pdftoppm). İçerik başına bir kez; araç yoksa `skipped`. Videoda ayrıca ffprobe
-  yoklaması (`video_probes`); tarayıcıda oynatılamıyorsa `transcode` işi konur.
-- `transcode` — tarayıcı için video kopyası (video.php). Tarayıcıların genelde oynatabildiği: MP4/MOV içinde 8 bit H.264,
-  WebM/MKV içinde VP8/VP9/AV1; ses yok ya da AAC/MP3/Opus/Vorbis. Diğerleri (araç kameralarının HEVC/H.265'i, PCM ses, MPEG-4
-  Part 2, 10 bit H.264, AVI…) için `nice -n 19 ffmpeg` (kabuksuz, argv dizisi, yalnız blob yolu; dosya adı komuta girmez):
-  libx264 `-preset veryfast -crf 23`, yuv420p, en uzun kenar ≤ 1920 px (büyütmez, oran korunur), AAC 128k, `+faststart` →
-  geçici dosya → `rename` ile `derived/video/aa/<sha256>.mp4`. Süre sınırı 6 saat; bu türde çalışan iş ancak 6 saat 10 dk sonra
-  bayat sayılır (diğerleri 30 dk). Öncelik 9 (önizlemelerden sonra). Var olan videolar: Yönetim → "Önizlemeleri yeniden üret"
-  ya da `php bin/transcode-videos.php [--dry-run]`.
+  yoklaması (`video_probes`) ve akış işleri (`proxy`/`remux`, aşağıda).
+- `meta` — dosyanın kendi tarihi (dates.php, §3.1). İçerik başına bir kez (`content_meta`); öncelik 4. Görüntü, video, PDF ve
+  OOXML/ODF için konur; dış araçlar (exiftool, ffprobe, pdfinfo) kabuksuz, yalnız blob yoluyla, 60 sn sınırlı; araç yoksa PHP'ye düşer.
+- **Video (hızlı oynatma)** — 100–200 MB'lık videoların geç açılmasının iki nedeni: (a) moov atomu dosya sonunda olan MP4/MOV
+  (tarayıcı oynatmadan önce dosyanın sonunu ister), (b) evdeki sunucunun sınırlı yükleme hızı (Tailscale üzerinden).
+  Tüm ffmpeg çağrıları kabuksuz (argv dizisi, yalnız blob yolu; dosya adı komuta girmez), geçici dosyaya yazılıp `rename` ile
+  yerine konur; süre sınırı 6 saat, bu türlerde çalışan iş ancak 6 saat 10 dk sonra bayat sayılır (diğerleri 30 dk).
+  - `remux` (öncelik 7) — tarayıcıda oynatılabilen ve moov atomu sonda olan MP4/MOV için kayıpsız kopya:
+    `ffmpeg -c copy -movflags +faststart` → `derived/video/aa/<sha256>-fs.mp4` (saniyeler sürer; "original" kalite bununla anında başlar).
+  - `proxy` (öncelik 8) — 720p **akış kopyası** (`nice -n 19`): libx264 `-preset veryfast -profile:v high`, `-b:v 2500k -maxrate 3000k
+    -bufsize 5000k`, 2 sn'de bir anahtar kare (hızlı ileri sarma), yuv420p, kısa kenar ≤ 720 px (büyütmez, oran korunur, çift boyut),
+    AAC 128k stereo, `+faststart` → `derived/video/aa/<sha256>-720.mp4`. 200 MB'lık 1080p bir video ~2,6 Mbps ile tipik olarak
+    birkaç kat küçülür ve yavaş bağlantıda bile hemen oynar. Tarayıcıda oynatılabilen, kısa kenarı ≤ 720 ve bit hızı ≤ 3,5 Mbps
+    olan videolar için üretilmez (gerekirse yalnız `remux`). Tarayıcıda oynatılamayan (HEVC vb.) videoların da "auto" oynatması budur.
+  - `transcode` (öncelik 9) — tarayıcıda oynatılamayan videonun **tam çözünürlüklü** web kopyası (yalnız `quality=original`
+    istenince): libx264 `-preset veryfast -crf 23`, en uzun kenar ≤ 1920 px, AAC 128k, `+faststart` → `derived/video/aa/<sha256>.mp4`.
+    Tarayıcıların genelde oynatabildiği: MP4/MOV içinde 8 bit H.264, WebM/MKV içinde VP8/VP9/AV1; ses yok ya da AAC/MP3/Opus/Vorbis.
+  - Var olan videolar: şema 5'e geçince işçi/cron bir kez kendiliğinden; elle Yönetim → "Önizlemeleri yeniden üret" ya da
+    `php bin/transcode-videos.php [--dry-run]` (eksik `proxy`/`remux` işlerini koyar). Kopyalar yeniden üretilebilir, yedeğe girmez;
+    blob GC siler.
 - `office` — Office → PDF (soffice, 120 sn). Yalnız ağsız işçi (`ownfiles-office.service`, `PrivateNetwork=yes`) alır; genel işçi ve
   cron almaz. Ağsız olmayan süreçte dönüşüm hiç çalışmaz (geri dönüş yok).
 - Tüketiciler: `bin/worker.php` (systemd `ownfiles-worker`), `bin/cron.php` (systemd timer, dakikalık).
+- Şema 5'e geçişten sonra bir kez: tarih geri doldurması ve video akış işleri (`media_backfill_once`).
 - Günlük bakım: çöpte 30 günü dolanlar, sürüm budama, yarım yüklemeler, eski zip'ler, blob GC, bütünlük denetimi (§7).

@@ -1,0 +1,24 @@
+# OwnFiles video işçisi: yalnız uzun video kodlamalarını (720p akış kopyası, web kopyası) alır; kısa +faststart kopyası genel işçide kalır.
+# Çalışırken genel işçi (ownfiles-worker) bu işleri almaz; yeni yüklemelerin önizlemeleri ve tarihleri dakikalar süren
+# kodlamaların arkasında beklemez. ffmpeg zaten nice 19 ile çalışır.
+[Unit]
+Description=OwnFiles video worker (streaming copies)
+After=network.target mysql.service mariadb.service
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/ownfiles
+ExecStart=/usr/bin/php /var/www/ownfiles/bin/worker.php --types=video
+Restart=always
+RestartSec=10
+Nice=15
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

@@ -13,6 +13,8 @@ const NODE_SELECT = 'SELECT n.*, v.blob_sha256, ou.name AS owner_name,
     (SELECT COUNT(*) FROM node_comments nc WHERE nc.node_id = n.id) AS comment_count,
     EXISTS (SELECT 1 FROM node_members nm WHERE nm.node_id = n.id) AS is_shared
     FROM nodes n LEFT JOIN file_versions v ON v.id = n.current_version_id LEFT JOIN users ou ON ou.id = n.user_id';
+/** Düğümün tarihi (dosya: kendi tarihi, yoksa oluşturulma; klasör: son değişiklik): sıralama ve tarih filtreleri. node_json 'date' ile aynı. */
+const NODE_DATE_SQL = "IF(n.kind = 'folder', n.updated_at, COALESCE(n.content_date, n.created_at))";
 const ROLE_RANK = ['viewer' => 1, 'commenter' => 2, 'editor' => 3, 'owner' => 4];
 const MEMBER_ROLES = ['viewer', 'commenter', 'editor'];
 const NODE_MAX_DEPTH = 256;
@@ -208,6 +210,8 @@ function node_json(array $r): array
         'trashed_at' => iso($r['trashed_at']),
         'created_at' => iso($r['created_at']),
         'updated_at' => iso($r['updated_at']),
+        'date' => $r['kind'] === 'folder' ? iso($r['updated_at']) : (iso($r['content_date'] ?? null) ?? iso($r['created_at'])),
+        'date_source' => $r['content_date_source'] ?? null,
         'version' => (int) $r['version'],
         'has_preview' => $sha !== null && function_exists('preview_status') && preview_status($sha, 'thumb') === 'ready',
         'owner' => ['id' => (int) $r['user_id'], 'name' => array_key_exists('owner_name', $r) ? (string) $r['owner_name'] : user_name_cached((int) $r['user_id'])],
@@ -223,7 +227,7 @@ function node_json(array $r): array
 function node_children(int $u, ?string $parentId, string $sort = 'name', string $dir = 'asc'): array
 {
     $parent = node_folder($u, $parentId);
-    $col = ['name' => 'n.name', 'size' => 'n.size', 'updated' => 'n.updated_at'][$sort] ?? 'n.name';
+    $col = ['name' => 'n.name', 'size' => 'n.size', 'updated' => 'n.updated_at', 'date' => NODE_DATE_SQL][$sort] ?? 'n.name';
     $dir = strtolower($dir) === 'desc' ? 'DESC' : 'ASC';
     $rows = db_all(NODE_SELECT . " WHERE n.user_id = ? AND n.parent_id <=> ? AND n.trashed_at IS NULL
         ORDER BY n.kind = 'folder' DESC, $col $dir, n.name ASC", [folder_owner($u, $parent), $parent['id'] ?? null]);
@@ -444,6 +448,10 @@ function node_rename(int $u, string $id, string $name, ?int $ifVersion): array
         }
         $r = node_update($o, $node, ['name' => $name, 'name_key' => name_key($name)], 'rename');
         activity_log($id, $u, 'rename', $node['name'] . ' → ' . $name);
+        if ($node['kind'] === 'file' && function_exists('node_date_resolve')) {
+            node_date_resolve($id); // ad tarihi (filename) değişmiş olabilir
+            $r = node_refetch($r);
+        }
         return $r;
     });
 }
@@ -539,10 +547,15 @@ function node_copy_into(int $dst, int $actor, array $node, ?string $parentId, st
     if ($node['kind'] === 'file' && $node['current_version_id'] !== null) {
         $v = db_row('SELECT * FROM file_versions WHERE id = ?', [$node['current_version_id']]);
         blob_ref($v['blob_sha256']);
-        db_exec('INSERT INTO file_versions (node_id, blob_sha256, size, created_at, created_by, source) VALUES (?, ?, ?, ?, ?, ?)',
-            [$newId, $v['blob_sha256'], $v['size'], now_utc(), $actor, $v['source']]);
+        db_exec('INSERT INTO file_versions (node_id, blob_sha256, size, created_at, created_by, source, client_modified_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            [$newId, $v['blob_sha256'], $v['size'], now_utc(), $actor, $v['source'], $v['client_modified_at'] ?? null]);
         db_exec('UPDATE nodes SET current_version_id = ? WHERE id = ?', [(int) db()->lastInsertId(), $newId]);
         quota_add($dst, (int) $v['size']);
+        // Kopya, kaynağın tarihini taşır (içerik tarihi önbellekten; yükleme tarihi kaynağınki).
+        db_exec('UPDATE nodes SET content_date = ?, content_date_source = ? WHERE id = ?', [$node['content_date'] ?? null, $node['content_date_source'] ?? null, $newId]);
+        if (($node['content_date_source'] ?? null) === null && function_exists('node_date_after_write')) {
+            node_date_after_write($newId);
+        }
     }
     change_record($dst, $newId, 'create');
     if ($node['kind'] === 'folder') {

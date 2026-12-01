@@ -41,6 +41,30 @@ function upload_clean_relpath(?string $rel): ?string
 }
 
 /**
+ * İstemcinin bildirdiği özgün değiştirilme zamanı (dosyanın tarihi için; dates.php "client"). ISO-8601 (web:
+ * File.lastModified, iOS: dosyanın/PHAsset'in tarihi) ya da milisaniye cinsinden Unix zamanı. Boş → null;
+ * ofsetsiz ISO yerel saat sayılır; çözülemeyen değer 422 field=modified_at; makul aralık dışı (1971 öncesi, gelecek) yok sayılır.
+ */
+function upload_clean_modified($v): ?string
+{
+    if ($v === null || $v === '') {
+        return null;
+    }
+    if (is_int($v) || is_float($v) || (is_string($v) && preg_match('/^\d{10,14}$/', $v))) {
+        $d = (new DateTimeImmutable('@' . intdiv((int) $v, 1000)));
+    } elseif (is_string($v) && preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/', $v)) {
+        try {
+            $d = new DateTimeImmutable($v, cdate_tz()); // ofsetsiz değer yerel saat (dates.timezone)
+        } catch (Throwable $e) {
+            throw new ValidationError('invalid_date', 'modified_at');
+        }
+    } else {
+        throw new ValidationError('invalid_date', 'modified_at');
+    }
+    return cdate_sane($d);
+}
+
+/**
  * Yükleme oturumu açar. Kullanıcının kendi dosyalarında aynı içerik zaten varsa içerik tekrar
  * gönderilmez: {id:null, complete:{status,node}} döner.
  */
@@ -67,19 +91,20 @@ function upload_start(int $userId, array $b, string $source): array
         $owner = (int) node_access($userId, $target, 'editor')['user_id'];
     }
     $ifVersion = isset($b['if_version']) && $b['if_version'] !== null ? (int) $b['if_version'] : null;
+    $modified = upload_clean_modified($b['modified_at'] ?? null);
     quota_check($owner, $size); // paylaşılan klasörde sahibin kotası
 
     // Anında yükleme: yalnız kullanıcının KENDİ sürümlerinde bu içerik varsa (başkasının içeriğine özetle erişilemez).
     if ($sha !== null && db_val('SELECT 1 FROM file_versions v JOIN nodes n ON n.id = v.node_id WHERE n.user_id = ? AND v.blob_sha256 = ? AND v.size = ? LIMIT 1', [$userId, $sha, $size]) && is_file(blob_path($sha))) {
         $parent = $rel !== null ? folder_ensure_path($userId, $parentId, $rel) : $parentId;
         blob_ref($sha);
-        return ['id' => null, 'complete' => file_put($userId, $parent, $filename, $sha, $size, $source, $onConflict, $target, $ifVersion)];
+        return ['id' => null, 'complete' => file_put($userId, $parent, $filename, $sha, $size, $source, $onConflict, $target, $ifVersion, $modified)];
     }
 
     $id = uuid4();
-    db_exec('INSERT INTO uploads (id, user_id, parent_id, filename, relative_path, size, sha256, received, on_conflict, target_node_id, if_version, source, created_at, expires_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)', [
-        $id, $userId, $parentId, $filename, $rel, $size, $sha, $onConflict, $target, $ifVersion, $source, now_utc(), gmdate('Y-m-d H:i:s', time() + UPLOAD_TTL),
+    db_exec('INSERT INTO uploads (id, user_id, parent_id, filename, relative_path, size, sha256, received, on_conflict, target_node_id, if_version, source, modified_at, created_at, expires_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)', [
+        $id, $userId, $parentId, $filename, $rel, $size, $sha, $onConflict, $target, $ifVersion, $source, $modified, now_utc(), gmdate('Y-m-d H:i:s', time() + UPLOAD_TTL),
     ]);
     touch(upload_file($id));
     return ['id' => $id, 'chunk_size' => UPLOAD_CHUNK_SIZE, 'received' => 0];
@@ -161,7 +186,7 @@ function upload_complete(string $id, int $userId): array
         $parent = $row['relative_path'] !== null ? folder_ensure_path($userId, $row['parent_id'], $row['relative_path']) : $row['parent_id'];
         blob_put($file, $sha, true, true);
         return file_put($userId, $parent, $row['filename'], $sha, (int) $row['size'], $row['source'], $row['on_conflict'],
-            $row['target_node_id'], $row['if_version'] !== null ? (int) $row['if_version'] : null);
+            $row['target_node_id'], $row['if_version'] !== null ? (int) $row['if_version'] : null, $row['modified_at'] ?? null);
     } finally {
         upload_discard($id);
     }

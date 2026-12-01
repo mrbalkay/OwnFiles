@@ -54,7 +54,7 @@ yönlendirme `ios/OwnFiles/Services/LinkRouter.swift` (`onOpenURL`). Oturum yokk
 2. **Bağlamsal bağlantılar**
    - OwnCalendar gün görünümü ve etkinlik ayrıntısı: "Bu günün fotoğrafları" → OwnMemories günü, "Bu günün dosyaları" → OwnFiles günü.
    - OwnFiles dosya ayrıntıları (web) / dosya işlemleri menüsü (iOS): **Takvimde aç** → OwnCalendar günü,
-     **O günün fotoğrafları** → OwnMemories günü. Gün = dosyanın **değiştirildiği** gün (kullanıcının saat diliminde).
+     **O günün fotoğrafları** → OwnMemories günü. Gün = dosyanın **kendi tarihi** (`date`: çekim/kayıt/oluşturma tarihi; ARCHITECTURE §3.1), kullanıcının saat diliminde.
    - OwnMemories tarafı kendi deposunda tanımlıdır.
 
 ## 5. QR ile eşleştirme
