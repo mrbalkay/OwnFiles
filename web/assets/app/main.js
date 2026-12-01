@@ -2,7 +2,7 @@
 // Drive eşdeğerliği: Ana sayfa (W8), Benimle paylaşılanlar (W1), ayrıntılar/etkinlik paneli (W2), kısayollar (W4),
 // klasör rengi/açıklama (W5), gelişmiş arama (W6), depolama (W7), metin belgesi (W9), alan seçimi ve kısayollar (W11),
 // yeni sürüm (W12), kopyasını oluştur (W13), bağlantıyı kopyala (W14). Rolün izin vermediği işlemler gösterilmez.
-import { OF, t, el, ICONS, fmtBytes, fmtDate, toast, errMsg, iconEl, kindOf, iconColor, store, can, canAll, isTextDoc, ownerLabel, copyText } from './util.js';
+import { OF, t, el, ICONS, fmtBytes, fmtDate, toast, errMsg, iconEl, kindOf, iconColor, store, can, canAll, isTextDoc, ownerLabel, copyText, ftIcon, nodeDate, listDate, fullDate } from './util.js';
 import { get, post, patch, del, qs, download, contentUrl } from './api.js';
 import { promptName, confirmBox, showMenu, closeMenu, pickFolder, conflictBox, shareDialog, versionsDialog, colorDialog, descriptionDialog, helpDialog, modal } from './dialogs.js';
 import { enqueue, collectDropped, setUploadDoneHandler } from './upload.js';
@@ -15,7 +15,7 @@ const $ = (id) => document.getElementById(id);
 const view = $('view');
 const S = {
   route: null, nodes: [], folder: null, folderNode: null, sel: new Set(), last: null,
-  mode: store('mode') || 'list', sort: store('sort') || 'name', dir: store('dir') || 'asc',
+  mode: store('mode') || 'list', sort: ({ updated: 'date' })[store('sort')] || store('sort') || 'name', dir: store('dir') || 'asc',
   shares: [], storage: null, home: null, details: store('details') === '1', ptab: 'details', clip: null,
 };
 const isTouch = matchMedia('(pointer: coarse)').matches;
@@ -48,7 +48,7 @@ function searchHash(f) {
   return '#/search?' + p.toString();
 }
 
-const NAV = [['home', 'homeIco', 'nav_home'], ['files', 'home', 'my_files'], ['shared', 'people', 'shared_with_me'], ['recent', 'recent', 'recent'],
+const NAV = [['files', 'home', 'my_files'], ['home', 'homeIco', 'nav_home'], ['shared', 'people', 'shared_with_me'], ['recent', 'recent', 'recent'],
   ['starred', 'star', 'starred'], ['links', 'link', 'links'], ['trash', 'trash', 'trash'], ['storage', 'storage', 'storage']];
 function renderNav() {
   const cur = S.route.name === 'files' && S.folderNode && S.folderNode.access !== 'owner' ? 'shared' : S.route.name;
@@ -79,11 +79,23 @@ async function go() {
   $('searchInput').value = S.route.name === 'search' ? (S.route.f.q || '') : '';
   if (S.route.name !== 'files') S.folderNode = null;
   renderNav();
-  await load();
+  await load(true);
 }
 
-async function load() {
+/** Yüklenirken satır iskeletleri (yalnız sayfa değişiminde ve istek 150 ms'yi aşarsa). */
+function skeleton() {
+  const rows = Array.from({ length: 8 }, (_, i) => el('div', { class: 'sk-row' }, el('i', { class: 'sk sk-ico' }), el('i', { class: 'sk sk-line', style: `width:${38 + ((i * 17) % 34)}%` }), el('i', { class: 'sk sk-meta' })));
+  return el('div', { class: 'skeleton', 'aria-busy': 'true', 'aria-label': t('loading') },
+    el('i', { class: 'sk sk-title' }), el('div', { class: 'sk-cards' }, ...Array.from({ length: 4 }, () => el('i', { class: 'sk sk-card' }))), el('div', { class: 'sk-list' }, ...rows));
+}
+
+async function load(fresh = false) {
   const r = S.route;
+  const skTimer = fresh === true && r.name !== 'edit' ? setTimeout(() => view.replaceChildren(skeleton()), 150) : null;
+  try { await loadInner(r); } finally { clearTimeout(skTimer); }
+}
+
+async function loadInner(r) {
   if (r.name === 'edit') {
     $('selbar').hidden = true;
     refreshDetails();
@@ -201,6 +213,7 @@ function render() {
   if (r.name === 'links') parts.push(renderShares());
   else if (r.name === 'home') parts.push(...renderHome());
   else if (!S.nodes.length) parts.push(renderEmpty());
+  else if (r.name === 'files' || r.name === 'shared') parts.push(...renderSections());
   else parts.push(S.mode === 'grid' && r.name !== 'storage' ? renderGrid(S.nodes) : renderList(S.nodes));
   if (r.name === 'storage' && S.storage && !S.storage.done && S.nodes.length && S.nodes.length % STORAGE_PAGE === 0) {
     parts.push(el('div', { class: 'more-row' }, el('button', { type: 'button', class: 'btn', onclick: storageMore }, t('show_more'))));
@@ -230,20 +243,46 @@ function uploadMenu(anchor) {
   ]);
 }
 
+function setSort(key, dir) {
+  S.sort = key; S.dir = dir || (key === 'name' ? 'asc' : 'desc');
+  store('sort', S.sort); store('dir', S.dir); load();
+}
+
 function sortHead(key, label, cls) {
-  const arrow = S.sort === key ? (S.dir === 'asc' ? ' ↑' : ' ↓') : '';
+  const on = S.sort === key;
   if (S.route.name !== 'files') return el('span', { class: cls }, label);
-  return el('span', { class: cls }, el('button', { type: 'button', onclick: () => {
-    if (S.sort === key) S.dir = S.dir === 'asc' ? 'desc' : 'asc'; else { S.sort = key; S.dir = key === 'name' ? 'asc' : 'desc'; }
-    store('sort', S.sort); store('dir', S.dir); load();
-  } }, label + arrow));
+  return el('span', { class: cls }, el('button', { type: 'button', class: 'sort-h' + (on ? ' on' : ''), 'aria-sort': on ? (S.dir === 'asc' ? 'ascending' : 'descending') : null,
+    onclick: () => (on ? setSort(key, S.dir === 'asc' ? 'desc' : 'asc') : setSort(key)) }, label, on ? el('span', { class: 'sort-ar', 'aria-hidden': 'true' }, S.dir === 'asc' ? '↑' : '↓') : null));
+}
+
+/** Klasör görünümünde sıralama düğmesi (klasör kartları ve dosya listesi birlikte sıralanır). */
+function sortControl() {
+  if (S.route.name !== 'files') return null;
+  const label = t('sort_' + (['name', 'date', 'size'].includes(S.sort) ? S.sort : 'name'));
+  return el('button', { type: 'button', class: 'btn btn-quiet sort-btn', 'aria-label': t('sort_by') + ': ' + label, onclick: (e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const mark = (on) => (on ? 'check' : 'blank');
+    showMenu(Math.max(8, r.right - 220), r.bottom + 4, [
+      ...['name', 'date', 'size'].map((k) => ({ icon: mark(S.sort === k), label: t('sort_' + k), fn: () => setSort(k, S.sort === k ? S.dir : null) })),
+      'sep',
+      { icon: mark(S.dir === 'asc'), label: t('sort_asc'), fn: () => setSort(S.sort, 'asc') },
+      { icon: mark(S.dir === 'desc'), label: t('sort_desc'), fn: () => setSort(S.sort, 'desc') },
+    ]);
+  } }, label, el('span', { class: 'sort-ar', 'aria-hidden': 'true' }, S.dir === 'asc' ? '↑' : '↓'));
+}
+
+const DS = ['exif', 'video', 'pdf', 'office', 'filename', 'client', 'upload'];
+/** Tarih hücresinin ipucu: tam tarih ve tarihin nereden geldiği. */
+function dateTitle(n) {
+  const iso = nodeDate(n);
+  return fullDate(iso) + (n.kind === 'file' && DS.includes(n.date_source) ? ' — ' + t('ds_' + n.date_source) : '');
 }
 
 function nameCell(n, trash) {
   return el('div', { class: 'nm' }, iconEl(n), el('span', { title: n.name, class: 'nm-text' }, n.name),
     n.shared ? el('span', { class: 'shared-badge', title: t('shared_badge'), 'aria-label': t('shared_badge'), html: ICONS.people }) : null,
     n.is_starred ? el('span', { class: 'star', html: ICONS.starFill }) : null,
-    el('div', { class: 'sub' }, n.kind === 'file' ? fmtBytes(n.size) + ' · ' : '', showOwner() ? ownerLabel(n) + ' · ' : '', fmtDate(trash ? n.trashed_at : n.updated_at)));
+    el('div', { class: 'sub' }, showOwner() ? ownerLabel(n) + ' · ' : '', listDate(trash ? n.trashed_at : nodeDate(n)), n.kind === 'file' ? ' · ' + fmtBytes(n.size) : ''));
 }
 
 function renderList(nodes) {
@@ -252,14 +291,14 @@ function renderList(nodes) {
   const all = el('input', { type: 'checkbox', class: 'chk', 'aria-label': t('select_all'), checked: S.sel.size > 0 && S.sel.size === S.nodes.length, onchange: (e) => { S.sel = new Set(e.target.checked ? S.nodes.map((n) => n.id) : []); updateSel(); } });
   const list = el('div', { class: 'list' + (owner ? ' with-owner' : ''), role: 'grid' },
     el('div', { class: 'row head' }, all, sortHead('name', t('name'), 'nm'), owner ? el('span', { class: 'c-owner' }, t('d_owner')) : null,
-      sortHead('size', t('size'), 'c-size'), sortHead('updated', trash ? t('trashed_on') : t('modified'), 'c-mod'), el('span')));
+      sortHead('date', trash ? t('trashed_on') : t('date_col'), 'c-mod'), sortHead('size', t('size'), 'c-size'), el('span')));
   for (const n of nodes) {
-    const row = el('div', { class: 'row' + (S.sel.has(n.id) ? ' selected' : ''), role: 'row', dataset: { id: n.id }, tabindex: 0 },
+    const row = el('div', { class: 'row item' + (S.sel.has(n.id) ? ' selected' : ''), role: 'row', dataset: { id: n.id }, tabindex: 0 },
       el('input', { type: 'checkbox', class: 'chk', checked: S.sel.has(n.id), 'aria-label': n.name, onclick: (e) => { e.stopPropagation(); toggleSel(n.id, e); } }),
       nameCell(n, trash),
       owner ? el('span', { class: 'meta c-owner' }, ownerLabel(n)) : null,
+      el('span', { class: 'meta c-mod', title: trash ? fullDate(n.trashed_at) : dateTitle(n) }, listDate(trash ? n.trashed_at : nodeDate(n))),
       el('span', { class: 'meta c-size' }, n.kind === 'file' ? fmtBytes(n.size) : '—'),
-      el('span', { class: 'meta c-mod' }, fmtDate(trash ? n.trashed_at : n.updated_at)),
       el('button', { type: 'button', class: 'icon-btn more', 'aria-label': t('more_actions'), html: ICONS.more, onclick: (e) => { e.stopPropagation(); itemMenu(n, e.currentTarget.getBoundingClientRect()); } }));
     wireItem(row, n);
     list.append(row);
@@ -269,13 +308,16 @@ function renderList(nodes) {
 
 function tileFor(n) {
   const k = kindOf(n);
-  const thumb = el('div', { class: 'thumb' });
-  if (n.has_preview) thumb.append(el('img', { src: `/api/v1/nodes/${n.id}/thumb?v=${n.version}`, alt: '', loading: 'lazy' }));
-  else { thumb.innerHTML = ICONS[k] || ICONS.file; thumb.style.color = iconColor(n); }
+  const thumb = el('div', { class: 'thumb ft-' + k });
+  if (n.has_preview) {
+    thumb.append(el('img', { src: `/api/v1/nodes/${n.id}/thumb?v=${n.version}`, alt: '', loading: 'lazy' }));
+    if (k === 'video') thumb.append(el('span', { class: 'play-badge', 'aria-hidden': 'true', html: '<svg viewBox="0 0 24 24"><path d="M9 7v10l8-5z" fill="currentColor" stroke="none"/></svg>' }));
+  } else { thumb.innerHTML = ftIcon(k); thumb.style.color = iconColor(n); }
   if (k === 'shortcut') thumb.append(el('span', { class: 'sc-badge big', html: ICONS.shortcutBadge }));
-  const tile = el('div', { class: 'tile' + (S.sel.has(n.id) ? ' selected' : ''), dataset: { id: n.id }, tabindex: 0 },
+  const tile = el('div', { class: 'tile item' + (S.sel.has(n.id) ? ' selected' : ''), dataset: { id: n.id }, tabindex: 0 },
     el('input', { type: 'checkbox', class: 'chk', checked: S.sel.has(n.id), 'aria-label': n.name, onclick: (e) => { e.stopPropagation(); toggleSel(n.id, e); } }),
-    thumb, el('div', { class: 'cap' }, iconEl(n, false), el('span', { title: n.name }, n.name),
+    thumb, el('div', { class: 'cap' }, iconEl(n, false), el('div', { class: 'cap-t' }, el('span', { class: 'cap-name', title: n.name }, n.name),
+      el('span', { class: 'cap-sub', title: dateTitle(n) }, listDate(S.route.name === 'trash' ? n.trashed_at : nodeDate(n)), n.kind === 'file' ? ' · ' + fmtBytes(n.size) : '')),
       n.shared ? el('span', { class: 'shared-badge', title: t('shared_badge'), html: ICONS.people }) : null,
       el('button', { type: 'button', class: 'icon-btn more', 'aria-label': t('more_actions'), html: ICONS.more, onclick: (e) => { e.stopPropagation(); itemMenu(n, e.currentTarget.getBoundingClientRect()); } })));
   wireItem(tile, n);
@@ -288,6 +330,34 @@ function renderGrid(nodes) {
   return g;
 }
 
+/** Klasör kartı: her klasör görünümünde "Klasörler" bölümünde. */
+function folderCard(n) {
+  const card = el('div', { class: 'fcard item' + (S.sel.has(n.id) ? ' selected' : ''), dataset: { id: n.id }, tabindex: 0 },
+    el('input', { type: 'checkbox', class: 'chk', checked: S.sel.has(n.id), 'aria-label': n.name, onclick: (e) => { e.stopPropagation(); toggleSel(n.id, e); } }),
+    iconEl(n, false),
+    el('div', { class: 'fcard-t' }, el('span', { class: 'fcard-name', title: n.name }, n.name),
+      showOwner() ? el('span', { class: 'fcard-sub' }, ownerLabel(n)) : null),
+    n.shared ? el('span', { class: 'shared-badge', title: t('shared_badge'), 'aria-label': t('shared_badge'), html: ICONS.people }) : null,
+    n.is_starred ? el('span', { class: 'star', html: ICONS.starFill }) : null,
+    el('button', { type: 'button', class: 'icon-btn more', 'aria-label': t('more_actions'), html: ICONS.more, onclick: (e) => { e.stopPropagation(); itemMenu(n, e.currentTarget.getBoundingClientRect()); } }));
+  wireItem(card, n);
+  return card;
+}
+
+const secHead = (title, n, extra = null) => el('div', { class: 'sec-head' }, el('h2', { class: 'sec-title' }, title, el('span', { class: 'sec-count' }, String(n))), extra);
+
+/** Klasör görünümü: önce "Klasörler" (kartlar), sonra "Dosyalar" (liste ya da ızgara). */
+function renderSections() {
+  const folders = S.nodes.filter((n) => n.kind === 'folder');
+  const files = S.nodes.filter((n) => n.kind !== 'folder');
+  S.nodes = [...folders, ...files]; // klavye ve Shift ile seçim ekrandaki sırayı izler
+  const out = [];
+  const sort = sortControl();
+  if (folders.length) out.push(el('section', { class: 'sec sec-folders', 'aria-label': t('sec_folders') }, secHead(t('sec_folders'), folders.length, sort), el('div', { class: 'fgrid' }, ...folders.map(folderCard))));
+  if (files.length) out.push(el('section', { class: 'sec sec-files', 'aria-label': t('sec_files') }, secHead(t('sec_files'), files.length, folders.length ? null : sort), S.mode === 'grid' ? renderGrid(files) : renderList(files)));
+  return out;
+}
+
 function renderHome() {
   const h = S.home || { folders: [], recent: [] };
   if (!h.folders.length && !h.recent.length) {
@@ -298,7 +368,7 @@ function renderHome() {
   if (h.folders.length) {
     const fg = el('div', { class: 'fchips' });
     for (const f of h.folders) {
-      const chip = el('div', { class: 'fchip', dataset: { id: f.id }, tabindex: 0 }, iconEl(f, false),
+      const chip = el('div', { class: 'fchip item', dataset: { id: f.id }, tabindex: 0 }, iconEl(f, false),
         el('div', { class: 'fchip-t' }, el('b', { title: f.name }, f.name), el('span', {}, f.access === 'owner' ? t('my_files') : ownerLabel(f))),
         el('button', { type: 'button', class: 'icon-btn more', 'aria-label': t('more_actions'), html: ICONS.more, onclick: (e) => { e.stopPropagation(); itemMenu(f, e.currentTarget.getBoundingClientRect()); } }));
       wireItem(chip, f);
@@ -418,7 +488,7 @@ async function showSuggest() {
     if (seq !== sugSeq) return;
     for (const n of nodes) {
       items.push(el('button', { type: 'button', class: 'sug-item', onmousedown: (e) => e.preventDefault(), onclick: () => { hideSuggest(); openNode(n); } },
-        iconEl(n, false), el('span', { class: 'grow' }, n.name), el('small', {}, ownerLabel(n) + ' · ' + fmtDate(n.updated_at))));
+        iconEl(n, false), el('span', { class: 'grow' }, n.name), el('small', {}, ownerLabel(n) + ' · ' + listDate(nodeDate(n)))));
     }
     if (folderId) items.push(el('button', { type: 'button', class: 'sug-item sug-all', onmousedown: (e) => e.preventDefault(), onclick: () => { hideSuggest(); location.hash = searchHash({ q, in: folderId, in_name: S.folderNode?.name || '' }); } },
       el('span', { html: ICONS.move }), el('span', { class: 'grow' }, t('search_in_folder', { q, name: S.folderNode?.name || '' }))));
@@ -989,7 +1059,7 @@ document.addEventListener('keydown', (e) => {
 });
 view.addEventListener('click', (e) => {
   if (suppressClick) return;
-  if ((e.target === view || e.target.classList.contains('grid') || e.target.classList.contains('fchips')) && S.sel.size) { S.sel.clear(); updateSel(); }
+  if ((e.target === view || e.target.classList.contains('grid') || e.target.classList.contains('fchips') || e.target.classList.contains('fgrid') || e.target.classList.contains('sec')) && S.sel.size) { S.sel.clear(); updateSel(); }
 });
 
 addEventListener('hashchange', go);

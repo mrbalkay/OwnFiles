@@ -109,6 +109,7 @@ export const ICONS = {
   duplicate: P('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3M14 11v6M11 14h6"/>'),
   filter: P('<path d="M4 6h16M7 12h10M10 18h4"/>'),
   check: P('<path d="m5 12 5 5 9-10"/>'),
+  blank: P(''),
   back: P('<path d="M19 12H5m6-6-6 6 6 6"/>'),
   leave: P('<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>'),
   apps: P('<g fill="currentColor" stroke="none"><circle cx="5" cy="5" r="2"/><circle cx="12" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="12" cy="19" r="2"/><circle cx="19" cy="19" r="2"/></g>'),
@@ -138,20 +139,59 @@ export function kindOf(node) {
 export function iconColor(node) {
   const k = kindOf(node);
   if (k === 'folder' && node.color && FOLDER_COLORS.includes(node.color)) return node.color;
-  return `var(--i-${k === 'file' ? 'text' : k})`;
+  return `var(--i-${k})`;
 }
+
+/**
+ * Dosya türü simgeleri (liste, kart, ayrıntılar): türün renginde dolu sayfa + beyaz işaret. Menülerdeki çizgi simgeler
+ * (ICONS) ayrıdır. Renk, kutunun color özelliğinden (currentColor) gelir; klasör rengi de böyle uygulanır.
+ */
+const PAGE = '<path d="M6.2 2.5h8.1l5.2 5.2v12.6a1.7 1.7 0 0 1-1.7 1.7H6.2a1.7 1.7 0 0 1-1.7-1.7V4.2a1.7 1.7 0 0 1 1.7-1.7z" fill="currentColor" stroke="none"/>'
+  + '<path d="M14.3 2.5v3.9a1.3 1.3 0 0 0 1.3 1.3h3.9" fill="#fff" fill-opacity=".42" stroke="none"/>';
+const W = (d) => `<g fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${d}</g>`;
+const FT = {
+  folder: '<path d="M2.5 6.6A1.8 1.8 0 0 1 4.3 4.8h4.6c.5 0 .9.2 1.2.5l1.5 1.6h8.1a1.8 1.8 0 0 1 1.8 1.8v9.5a1.8 1.8 0 0 1-1.8 1.8H4.3a1.8 1.8 0 0 1-1.8-1.8z" fill="currentColor" stroke="none"/>'
+    + '<path d="M2.5 9.4h19v8.4a1.8 1.8 0 0 1-1.8 1.8H4.3a1.8 1.8 0 0 1-1.8-1.8z" fill="#fff" fill-opacity=".16" stroke="none"/>',
+  doc: PAGE + W('<path d="M8 12.2h8M8 15h8M8 17.8h5"/>'),
+  text: PAGE + W('<path d="M8 12.2h8M8 15h6M8 17.8h7"/>'),
+  sheet: PAGE + W('<rect x="7.6" y="11" width="8.8" height="7.6" rx=".6"/><path d="M7.6 14.8h8.8M12 11v7.6"/>'),
+  slide: PAGE + W('<rect x="7.4" y="11.2" width="9.2" height="6.2" rx=".8"/><path d="M10.5 19.2h3"/>'),
+  pdf: PAGE + '<text x="12" y="17.9" fill="#fff" stroke="none" font-size="5.4" font-weight="700" text-anchor="middle" font-family="system-ui,-apple-system,Segoe UI,sans-serif">PDF</text>',
+  image: PAGE + '<path d="m7.4 18.4 2.9-3.6 2 2.3 1.6-1.7 2.7 3z" fill="#fff" stroke="none"/><circle cx="14.6" cy="11.9" r="1.3" fill="#fff" stroke="none"/>',
+  video: PAGE + '<path d="M10 11.6v6.2l5.2-3.1z" fill="#fff" stroke="none"/>',
+  audio: PAGE + W('<path d="M11 17.4v-5.6l4.2-1v5.4"/><circle cx="9.9" cy="17.4" r="1.1"/><circle cx="14.1" cy="16.2" r="1.1"/>'),
+  archive: PAGE + W('<path d="M11 3.5v1.2M13 5.6v1.2M11 7.7v1.2M13 9.8v1.2"/><rect x="10.3" y="12.6" width="3.4" height="4" rx=".7"/>'),
+  file: PAGE,
+  shortcut: PAGE + W('<path d="M9.4 18v-1.9a2.6 2.6 0 0 1 2.6-2.6h3m-1.6-1.7 1.7 1.7-1.7 1.7"/>'),
+};
+export const ftIcon = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true">${FT[k] || FT.file}</svg>`;
 
 export function iconEl(node, withThumb = true) {
   const k = kindOf(node);
-  const box = el('span', { class: 'ficon' + (k === 'shortcut' ? ' is-shortcut' : '') });
+  const box = el('span', { class: 'ficon ft-' + k + (k === 'shortcut' ? ' is-shortcut' : '') });
   if (withThumb && node.has_preview) {
+    box.classList.add('has-thumb');
     box.append(el('img', { src: `/api/v1/nodes/${node.id}/thumb?v=${node.version}`, alt: '', loading: 'lazy' }));
   } else {
-    box.innerHTML = ICONS[k === 'file' ? 'file' : k] || ICONS.file;
+    box.innerHTML = ftIcon(k);
     box.style.color = iconColor(node);
   }
   if (k === 'shortcut') box.append(el('span', { class: 'sc-badge', html: ICONS.shortcutBadge }));
   return box;
+}
+
+/** Listelerde gösterilen tarih: dosyada dosyanın kendi tarihi (date), klasörde son değişiklik. */
+export function nodeDate(n) { return n.kind === 'file' ? (n.date || n.updated_at) : n.updated_at; }
+
+/** Tam tarih ve saat (yerel). */
+export function fullDate(iso) { return iso ? new Date(iso).toLocaleString(OF.locale, { dateStyle: 'medium', timeStyle: 'short' }) : '—'; }
+
+/** Liste sütunu için kısa, sabit biçimli tarih: bu yıl "8 Mar", önceki yıllar "8 Mar 2022"; bugün saat. */
+export function listDate(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso), now = new Date();
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString(OF.locale, { hour: '2-digit', minute: '2-digit' });
+  return d.toLocaleDateString(OF.locale, d.getFullYear() === now.getFullYear() ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 /** Sunucunun kabul ettiği 12 klasör rengi (docs/ARCHITECTURE.md). */

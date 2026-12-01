@@ -27,6 +27,7 @@ export function tabbedPanel(box, node, tabs, opts = {}) {
   return { show: (k) => { if (tabs.includes(k)) { active = k; draw(); } } };
 }
 
+const DS = ['exif', 'video', 'pdf', 'office', 'filename', 'client', 'upload'];
 function typeLabel(n) { return t('type_' + kindOf(n)); }
 
 export async function renderDetails(box, node, opts = {}) {
@@ -54,8 +55,12 @@ export async function renderDetails(box, node, opts = {}) {
     n.kind === 'file' ? [t('size'), fmtBytes(n.size)] : null,
     [t('d_location'), parent ? el('a', { href: '#/files/' + parent.id }, parent.name) : (n.access === 'owner' ? el('a', { href: '#/files' }, t('my_files')) : t('shared_with_me'))],
     [t('d_owner'), ownerLabel(n)],
-    [t('modified'), fullDate(n.updated_at)],
-    [t('d_created'), fullDate(n.created_at)],
+    ...(n.kind === 'file' ? [
+      [t('d_date'), el('span', { class: 'pd-date' }, fullDate(n.date || n.created_at),
+        DS.includes(n.date_source) ? el('small', { class: 'pd-src' }, t('ds_' + n.date_source)) : null)],
+      [t('d_uploaded'), fullDate(n.created_at)],
+      [t('d_modified'), fullDate(n.updated_at)],
+    ] : [[t('d_modified'), fullDate(n.updated_at)], [t('d_created'), fullDate(n.created_at)]]),
     versions ? [t('versions'), String(versions.versions.length)] : null,
     n.kind === 'shortcut' ? [t('d_target'), el('span', { class: 'note' }, t('shortcut_hint'))] : null,
   ].filter(Boolean);

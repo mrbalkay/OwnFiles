@@ -27,8 +27,8 @@ $initial = mb_strtoupper(mb_substr((string) $user['name'], 0, 1));
 <title>OwnFiles</title>
 <link rel="icon" href="<?= e(asset('img/icon.svg')) ?>" type="image/svg+xml">
 <link rel="stylesheet" href="<?= e(asset('app/app.css')) ?>">
-<meta name="theme-color" content="#f6f7fb" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#14161d" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f3f4f6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111315" media="(prefers-color-scheme: dark)">
 </head>
 <body>
 <div id="app" class="app">

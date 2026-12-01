@@ -1,7 +1,7 @@
 // OwnFiles — dosya görüntüleyici (resim, video, ses, PDF, Office → PDF, metin). Ok tuşlarıyla önceki/sonraki.
 // W10: resimde yakınlaştırma, tam ekran, yazdırma; W3: yan panelde yorumlar ve ayrıntılar.
-import { el, t, ICONS, kindOf, fmtBytes, can, isTextDoc } from './util.js';
-import { contentUrl, download, ApiError } from './api.js';
+import { el, t, ICONS, kindOf, fmtBytes, can, isTextDoc, store } from './util.js';
+import { contentUrl, download, get, ApiError } from './api.js';
 import { tabbedPanel } from './panel.js';
 
 let state = null;
@@ -142,7 +142,8 @@ function render() {
   const printable = ['pdf', 'image', 'text', 'doc', 'sheet', 'slide'].includes(k);
   const bar = el('div', { class: 'viewer-bar' },
     btn('close', t('close'), closeViewer),
-    el('div', { class: 'title' }, f.name, el('span', { class: 'v-size' }, '  ' + fmtBytes(f.size))),
+    el('div', { class: 'title' }, el('span', { class: 'v-name' }, f.name), el('span', { class: 'v-size' }, fmtBytes(f.size))),
+    k === 'video' ? el('span', { class: 'vq-slot' }) : null,
     k === 'image' ? el('span', { class: 'zoom-ctl' }, btn('zoomOut', t('zoom_out'), () => zoom(0.8)), el('button', { type: 'button', class: 'zoom-level', title: t('zoom_reset'), onclick: () => zoom(0) }, '100%'), btn('zoomIn', t('zoom_in'), () => zoom(1.25))) : null,
     isTextDoc(f) && can(f, 'editor') && state.actions.edit ? btn('edit', t('edit_text'), () => { const a = state.actions; closeViewer(); a.edit(f); }, 'v-edit') : null,
     btn('fullscreen', t('fullscreen'), fullscreen, 'v-full'),
@@ -199,23 +200,59 @@ async function fill(slot, f) {
 }
 
 /**
- * Video: nodes/{id}/video — web kopyası ya da tarayıcının oynatabildiği orijinal (200), hazırlanıyor (202, 5 sn'de bir
- * yeniden sorulur) ya da oynatılamaz (409). Tarayıcı yine de çözemezse (error olayı) mesaj ve "İndir" gösterilir.
+ * Video (ARCHITECTURE §4.3): nodes/{id}/video?quality=auto|original. "Önizleme" (auto) hızlı açılan 720p akış kopyasını,
+ * yoksa web/+faststart kopyasını ya da oynatılabilir orijinali verir; "Orijinal" asıl dosyayı (+faststart kopyası).
+ * 202 = hazırlanıyor (5 sn'de bir yeniden sorulur), 409 = oynatılamaz. Seçim tarayıcıda hatırlanır; kalite değişince
+ * oynatma kaldığı saniyeden sürer. Kapak resmi küçük resimdir.
  */
-async function videoFill(slot, f) {
+async function videoFill(slot, f, quality = null, resumeAt = 0) {
   if (state?.files[state.index] !== f) return;
-  const url = `/api/v1/nodes/${f.id}/video?v=${f.version ?? ''}`;
+  if (!state.vinfo || state.vinfo.id !== f.id) {
+    const info = await get(`nodes/${f.id}/video/info`).catch(() => null);
+    if (state?.files[state.index] !== f) return;
+    state.vinfo = { id: f.id, ...(info || {}) };
+  }
+  const info = state.vinfo;
+  const hasProxy = info.auto === 'proxy';
+  const q = quality || (hasProxy && store('vq') === 'original' ? 'original' : 'auto');
+  state.vq = q;
+  renderVq(slot, f);
+  const url = `/api/v1/nodes/${f.id}/video?quality=${q}&v=${f.version ?? ''}`;
   const r = await fetch(url, { method: 'HEAD', credentials: 'same-origin' }).catch(() => null);
-  if (state?.files[state.index] !== f) return;
+  if (state?.files[state.index] !== f || state.vq !== q) return;
   if (r && r.status === 202) {
-    if (!slot.querySelector('.msg')) slot.replaceChildren(msg(t('video_preparing')));
-    state.timer = setTimeout(() => videoFill(slot, f), 5000);
+    slot.replaceChildren(msg(t(q === 'original' ? 'video_preparing_original' : 'video_preparing')));
+    state.timer = setTimeout(() => videoFill(slot, f, q, resumeAt), 5000);
     return;
   }
   if (!r || r.status !== 200) { slot.replaceChildren(msg(t('video_unplayable'), f)); return; }
-  const v = el('video', { src: url, controls: true, autoplay: true, playsinline: true });
+  const v = el('video', { src: url, controls: true, autoplay: true, playsinline: true, preload: 'metadata',
+    poster: f.has_preview ? `/api/v1/nodes/${f.id}/thumb?v=${f.version}` : null, dataset: { variant: r.headers.get('X-Video-Variant') || '' } });
+  if (resumeAt > 0) v.addEventListener('loadedmetadata', () => { try { v.currentTime = resumeAt; } catch { /* yok say */ } }, { once: true });
   v.addEventListener('error', () => slot.replaceChildren(msg(t('video_unplayable'), f)));
   slot.replaceChildren(v);
+}
+
+/** Üst çubukta "Önizleme / Orijinal" seçici — yalnız hızlı kopya varken; hazırlanıyorsa kısa bir not. */
+function renderVq(slot, f) {
+  const box = state.root.querySelector('.vq-slot');
+  if (!box) return;
+  const info = state.vinfo || {};
+  if (info.auto !== 'proxy') {
+    box.replaceChildren(info.proxy === 'pending' ? el('span', { class: 'vq-note', title: t('video_proxy_pending') }, t('preview_pending')) : '');
+    return;
+  }
+  const opt = (q, hint) => el('button', { type: 'button', class: 'vq-opt' + (state.vq === q ? ' on' : ''), 'aria-pressed': state.vq === q ? 'true' : 'false', title: t(hint),
+    onclick: () => {
+      if (state.vq === q) return;
+      store('vq', q);
+      const cur = slot.querySelector('video');
+      const at = cur ? cur.currentTime : 0;
+      cur?.pause();
+      clearTimeout(state.timer);
+      videoFill(slot, f, q, at);
+    } }, t('vq_' + q));
+  box.replaceChildren(el('span', { class: 'vq', role: 'group', 'aria-label': t('vq_label') }, opt('auto', 'vq_auto_hint'), opt('original', 'vq_original_hint')));
 }
 
 async function officePdf(slot, f, tries = 0) {
