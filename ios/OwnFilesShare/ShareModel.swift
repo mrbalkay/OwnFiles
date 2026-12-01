@@ -200,7 +200,10 @@ struct ShareUploader {
     func upload(file: URL, filename: String, parentId: String?, progress: @escaping @MainActor (Int64) -> Void) async throws -> Node {
         let size = FileChunks.size(of: file)
         let sha = try await Task.detached(priority: .userInitiated) { try FileChunks.sha256(of: file) }.value
-        let body = UploadStartBody(filename: filename, size: size, parentId: parentId, sha256: sha, onConflict: "keep_both")
+        let values = try? file.resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey])
+        let original = UploadDates.fileDate(created: values?.creationDate, modified: values?.contentModificationDate)
+        let body = UploadStartBody(filename: filename, size: size, parentId: parentId, sha256: sha, onConflict: "keep_both",
+                                   modifiedAt: original.map(ISODate.string))
         let start: UploadStart = try await client.send("POST", "uploads", body: body)
         if let complete = start.complete { return complete.node }
         guard let id = start.id else { throw APIError.invalidResponse }

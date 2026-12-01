@@ -1,17 +1,24 @@
 import Foundation
 
-/// Liste sıralaması (sunucudaki `sort=name|size|updated`, `dir=asc|desc` ile aynı anlam). Klasörler her zaman önce.
+/// Liste sıralaması (sunucudaki `sort=name|date|size`, `dir=asc|desc` ile aynı anlam). Klasörler her zaman önce.
+/// `date` dosyanın kendi tarihidir (ARCHITECTURE §3.1), kopyalandığı/yüklendiği gün değil.
 enum SortKey: String, CaseIterable, Codable, Identifiable {
-    case name, updated, size
+    case name, date, size
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .name: return "Ad"
-        case .updated: return "Değiştirilme"
+        case .date: return "Tarih"
         case .size: return "Boyut"
         }
+    }
+
+    /// Kayıtlı tercih (AppStorage) → anahtar. Eski sürümün "updated" tercihi Tarih'e dönüşür.
+    static func stored(_ raw: String) -> SortKey {
+        if raw == "updated" { return .date }
+        return SortKey(rawValue: raw) ?? .name
     }
 
     /// Drive gibi: ad artan, tarih ve boyut azalan varsayılır.
@@ -50,8 +57,8 @@ enum NodeSorter {
                 r = compareNames(a.name, b.name)
             case .size:
                 r = a.size == b.size ? .orderedSame : (a.size < b.size ? .orderedAscending : .orderedDescending)
-            case .updated:
-                let da = a.updatedAt ?? "", db = b.updatedAt ?? ""
+            case .date:
+                let da = a.contentDate ?? .distantPast, db = b.contentDate ?? .distantPast
                 r = da == db ? .orderedSame : (da < db ? .orderedAscending : .orderedDescending)
             }
             if r == .orderedSame {
