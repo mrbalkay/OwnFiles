@@ -78,6 +78,7 @@ function admin_overview(): array
         'worker_last' => (int) site_setting('worker_last_seen', '0'),
         'cron_last' => (int) site_setting('cron_last_run', '0'),
         'office_last' => (int) site_setting('office_worker_last_seen', '0'),
+        'video_last' => (int) site_setting('video_worker_last_seen', '0'),
         'backup' => backup_status(),
     ];
 }
