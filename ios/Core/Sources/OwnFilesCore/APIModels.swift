@@ -139,9 +139,13 @@ struct Node: Codable, Identifiable, Hashable {
     let description: String?
     let shortcutTargetId: String?
     let commentCount: Int?
+    /// Dosyanın kendi tarihi (şema 5, ARCHITECTURE §3.1): content_date, yoksa created_at. Eski sunucuda yok.
+    let date: String?
+    let dateSourceRaw: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, kind, name, size, mime, version, owner, shared, color, description
+        case id, kind, name, size, mime, version, owner, shared, color, description, date
+        case dateSourceRaw = "date_source"
         case parentId = "parent_id"
         case isStarred = "is_starred"
         case trashedAt = "trashed_at"
@@ -157,7 +161,7 @@ struct Node: Codable, Identifiable, Hashable {
          isStarred: Bool = false, trashedAt: String? = nil, createdAt: String? = nil, updatedAt: String? = nil,
          version: Int = 1, hasPreview: Bool? = false, owner: NodeOwner? = nil, accessRaw: String? = nil,
          shared: Bool? = nil, color: String? = nil, description: String? = nil, shortcutTargetId: String? = nil,
-         commentCount: Int? = nil) {
+         commentCount: Int? = nil, date: String? = nil, dateSourceRaw: String? = nil) {
         self.id = id
         self.parentId = parentId
         self.kind = kind
@@ -177,6 +181,8 @@ struct Node: Codable, Identifiable, Hashable {
         self.description = description
         self.shortcutTargetId = shortcutTargetId
         self.commentCount = commentCount
+        self.date = date
+        self.dateSourceRaw = dateSourceRaw
     }
 
     init(from decoder: Decoder) throws {
@@ -200,6 +206,8 @@ struct Node: Codable, Identifiable, Hashable {
         description = try c.decodeIfPresent(String.self, forKey: .description)
         shortcutTargetId = try c.decodeIfPresent(String.self, forKey: .shortcutTargetId)
         commentCount = try c.decodeIfPresent(Int.self, forKey: .commentCount)
+        date = try c.decodeIfPresent(String.self, forKey: .date)
+        dateSourceRaw = try c.decodeIfPresent(String.self, forKey: .dateSourceRaw)
     }
 
     var isFolder: Bool { kind == "folder" }
@@ -218,6 +226,28 @@ struct Node: Codable, Identifiable, Hashable {
     var fileKind: FileKind { FileKind.of(self) }
     var updatedDate: Date? { updatedAt.flatMap(ISODate.parse) }
     var createdDate: Date? { createdAt.flatMap(ISODate.parse) }
+
+    /// Listelerde gösterilen ve sıralanan tarih: dosyanın kendi tarihi; eski sunucuda oluşturulma (yükleme) zamanı.
+    var dateISO: String? { date ?? createdAt ?? updatedAt }
+    var contentDate: Date? { dateISO.flatMap(ISODate.parse) }
+    var dateSource: DateSource? { dateSourceRaw.flatMap(DateSource.init(rawValue:)) }
+}
+
+/// Dosya tarihinin kaynağı (sunucudaki content_date_source).
+enum DateSource: String, CaseIterable, Codable {
+    case exif, video, pdf, office, filename, client, upload
+
+    var title: String {
+        switch self {
+        case .exif: return "Fotoğrafın çekildiği tarih"
+        case .video: return "Videonun kaydedildiği tarih"
+        case .pdf: return "PDF'in oluşturulduğu tarih"
+        case .office: return "Belgenin oluşturulduğu tarih"
+        case .filename: return "Dosya adındaki tarih"
+        case .client: return "Cihazdaki dosya tarihi"
+        case .upload: return "Yükleme tarihi"
+        }
+    }
 }
 
 struct PathItem: Codable, Hashable, Identifiable {
@@ -374,11 +404,23 @@ struct UploadStartBody: Codable, Equatable {
     let parentId: String?
     let sha256: String?
     let onConflict: String?
+    /// Dosyanın özgün tarihi (ISO-8601 UTC). Sunucu yalnız dosyanın içinde tarih yoksa kullanır (§3.1 `client`).
+    let modifiedAt: String?
+
+    init(filename: String, size: Int64, parentId: String?, sha256: String?, onConflict: String?, modifiedAt: String? = nil) {
+        self.filename = filename
+        self.size = size
+        self.parentId = parentId
+        self.sha256 = sha256
+        self.onConflict = onConflict
+        self.modifiedAt = modifiedAt
+    }
 
     enum CodingKeys: String, CodingKey {
         case filename, size, sha256
         case parentId = "parent_id"
         case onConflict = "on_conflict"
+        case modifiedAt = "modified_at"
     }
 }
 

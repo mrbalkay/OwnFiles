@@ -63,9 +63,11 @@ struct UploadJob: Codable, Identifiable, Hashable {
     var error: String?
     var resultNodeId: String?
     var createdAt: Date
+    /// Dosyanın özgün tarihi (PHAsset creationDate ya da dosyanın tarihi); yoksa sunucu dosyanın içine bakar.
+    var modifiedAt: Date?
 
     init(id: String = UUID().uuidString, localName: String, filename: String, size: Int64, parentId: String?,
-         createdAt: Date = Date()) {
+         createdAt: Date = Date(), modifiedAt: Date? = nil) {
         self.id = id
         self.localName = localName
         self.filename = filename
@@ -78,7 +80,10 @@ struct UploadJob: Codable, Identifiable, Hashable {
         self.error = nil
         self.resultNodeId = nil
         self.createdAt = createdAt
+        self.modifiedAt = modifiedAt
     }
+
+    var modifiedAtISO: String? { modifiedAt.map(ISODate.string) }
 
     var progress: Double { state == .done ? 1 : ChunkPlan.progress(size: size, received: received) }
     var isActive: Bool { state == .queued || state == .uploading }
