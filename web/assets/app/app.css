@@ -136,8 +136,10 @@ h2.sec-title { margin: 8px 0 12px; }
 .fcard-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .fcard-name { font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
 .fcard-sub { font-size: 12px; color: var(--mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fcard .chk { position: absolute; left: 6px; top: 6px; width: 15px; height: 15px; margin: 0; opacity: 0; }
-.fcard:hover .chk, .fcard.selected .chk, .fgrid:has(.selected) .chk { opacity: 1; }
+/* Seçim kutusu, seçim varken klasör simgesinin yerinde görünür (simge gizlenir). */
+.fcard .chk { position: absolute; left: 18px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; margin: 0; display: none; }
+.fcard.selected .chk, .fgrid:has(.selected) .chk { display: block; }
+.fcard.selected .ficon, .fgrid:has(.selected) .fcard .ficon { visibility: hidden; }
 .fcard .star { width: 15px; height: 15px; color: var(--warn); }
 
 /* Liste */
@@ -513,10 +515,10 @@ kbd { display: inline-block; min-width: 24px; text-align: center; padding: 1px 7
   .content { margin: 0; border-radius: 0; }
   .view { padding: 0 16px 104px; }
   .view-head { min-height: 52px; }
-  .crumbs { font-size: 18px; }
-  .head-actions .btn { padding: 0 10px; }
-  .head-actions .btn:not(.btn-danger) { font-size: 0; gap: 0; }
-  .head-actions .btn svg { margin: 0; }
+  .crumbs { font-size: 18px; margin-left: -4px; }
+  .crumbs > :first-child { margin-left: 0; }
+  .crumbs a, .crumbs span { padding: 2px 4px; }
+  .head-actions .btn:not(.btn-danger) { display: none; } /* yeni klasör / yükle: sağ alttaki "Yeni" düğmesinde */
   .selbar { left: 8px; right: 8px; top: 6px; }
   .fgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .fcard { height: auto; min-height: 52px; padding: 6px 0 6px 12px; gap: 8px; }

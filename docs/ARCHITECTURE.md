@@ -252,9 +252,18 @@ istemcileri içindir: sürüm tutmazsa dosya ezilmez, `ad (çakışan kopya YYYY
 - Rol farkındalığı: menü, seçim çubuğu ve klasör düğmeleri düğümün `access` alanına göre gösterilir (görüntüleyen: aç/indir/
   kopyala/kısayol/yıldız/yorumları oku; yorumcu: + yorum; düzenleyen: + yükle, yeni klasör, yeniden adlandır, taşı, çöpe at,
   paylaş, bağlantıyı kopyala, renk/açıklama, yeni sürüm). Sunucu her işlemi yine kendisi denetler.
-- Video görüntüleyicide `nodes/{id}/video` (varsayılan `quality=auto`) ile oynatılır, poster `thumb`: 202 iken "Video tarayıcı için
-  hazırlanıyor…" gösterilir ve 5 sn'de bir yeniden sorulur; 409 ya da `<video>` öğesinin `error` olayında "Bu video tarayıcıda
-  oynatılamıyor" ve "İndir" (orijinal). Kalite seçimi (Otomatik/Orijinal) `video/info` ile gösterilebilir.
+- Açılış ekranı `#/files` (Dosyalarım, kök klasör); kenar çubuğunda ilk öğe. Ana sayfa (`#/home`, önerilenler) ikinci sırada.
+  Her klasör görünümünde (ve `shared`) önce **Klasörler** (kartlar), sonra **Dosyalar** (liste; araç çubuğundan ızgara) bölümü;
+  sıralama (Ad/Tarih/Boyut, artan/azalan) iki bölüme birlikte uygulanır (`GET nodes?sort=name|date|size`). Sayfa değişiminde istek
+  150 ms'yi aşarsa iskelet satırlar gösterilir.
+- Listelerde "Tarih" sütunu dosyanın kendi tarihidir (`date`, §3.1; klasörde `updated_at`); ipucunda tam tarih ve kaynağı
+  (`date_source`: "Fotoğrafın çekildiği tarih", "Cihazdaki dosya tarihi"…). Ayrıntılar panelinde Tarih + kaynak, Yüklenme
+  (`created_at`) ve Son değişiklik (`updated_at`). Yükleme `modified_at` olarak `File.lastModified` gönderir.
+- Video görüntüleyicide `nodes/{id}/video?quality=auto|original` ile oynatılır, poster `thumb`, `preload=metadata`: 202 iken
+  "Video tarayıcı için hazırlanıyor…" gösterilir ve 5 sn'de bir yeniden sorulur; 409 ya da `<video>` öğesinin `error` olayında
+  "Bu video tarayıcıda oynatılamıyor" ve "İndir" (orijinal). `video/info` `auto:"proxy"` dönerse üst çubukta **Önizleme / Orijinal**
+  seçicisi çıkar (varsayılan Önizleme = 720p akış kopyası; seçim tarayıcıda hatırlanır, geçişte oynatma saniyesi korunur);
+  akış kopyası hazırlanıyorsa (`proxy:"pending"`) kısa bir "Önizleme hazırlanıyor…" notu gösterilir.
   Paylaşım sayfası (`/f/`) `<video>` için `?a=video` (auto ile aynı seçim; yoksa `raw`) ve küçük resmi poster olarak kullanır.
 - Kısayol (`kind:"shortcut"`) açılınca `GET nodes/{shortcut_target_id}`; 404 → "Kısayolun hedefi bulunamadı".
 - Metin düzenleyici yazmayı bırakınca ~1,2 sn sonra `PUT nodes/{id}/text` (`if_version`) gönderir; 409'da kaydetmeyi durdurur.
