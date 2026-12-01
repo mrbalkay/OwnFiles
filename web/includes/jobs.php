@@ -23,9 +23,10 @@ function job_claim(string $workerId, ?array $types = null): ?array
 {
     $now = now_utc();
     // Çöken işçilerin (ör. PHP bellek hatası) işleri: deneme hakkı varsa kuyruğa döner, yoksa başarısız olur.
-    // Video dönüştürme saatler sürebilir: onun eşiği kendi süre sınırından türetilir.
+    // Video dönüştürme (transcode/proxy/remux) saatler sürebilir: eşiği kendi süre sınırından türetilir.
     $long = defined('VIDEO_TRANSCODE_TIMEOUT') ? VIDEO_TRANSCODE_TIMEOUT + 600 : JOB_STALE_SECONDS;
-    $staleSql = "SELECT * FROM jobs WHERE status = 'running' AND ((type <> 'transcode' AND locked_at < ?) OR (type = 'transcode' AND locked_at < ?)) LIMIT 50";
+    $longTypes = "'transcode','proxy','remux'";
+    $staleSql = "SELECT * FROM jobs WHERE status = 'running' AND ((type NOT IN ($longTypes) AND locked_at < ?) OR (type IN ($longTypes) AND locked_at < ?)) LIMIT 50";
     foreach (db_all($staleSql, [gmdate('Y-m-d H:i:s', time() - JOB_STALE_SECONDS), gmdate('Y-m-d H:i:s', time() - $long)]) as $stale) {
         job_fail($stale, 'İşçi yanıt vermeden durdu (zaman aşımı veya bellek hatası)', 0);
     }
@@ -79,6 +80,11 @@ function job_handlers(): array
     }
     if (function_exists('job_transcode')) {
         $h['transcode'] = 'job_transcode'; // tarayıcı için video kopyası (video.php)
+        $h['proxy'] = 'job_video_proxy';   // 720p akış kopyası
+        $h['remux'] = 'job_video_remux';   // kayıpsız +faststart kopyası
+    }
+    if (function_exists('job_meta')) {
+        $h['meta'] = 'job_meta'; // dosyanın kendi tarihi (dates.php)
     }
     return array_merge($h, $GLOBALS['__of_job_handlers_extra'] ?? []);
 }

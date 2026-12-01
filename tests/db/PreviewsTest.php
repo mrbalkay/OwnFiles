@@ -39,12 +39,12 @@ dbtest('önizleme: PNG için küçük resim üretilir (vips veya GD)', function 
     $thumb = derived_find(hash('sha256', $png), 'thumb');
     assert_true($thumb !== null && filesize($thumb) > 0);
     [$w, $h] = getimagesize($thumb);
-    assert_true(max($w, $h) <= 360, "boyut $w×$h");
+    assert_true(max($w, $h) <= 360, "boyut {$w}×{$h}");
     assert_eq(true, node_json(node_get($u, $n['id']))['has_preview']);
     // aynı içerik ikinci kez kuyruğa konmaz
     db_exec('DELETE FROM jobs');
     put($u, null, 'resim2.png', $png);
-    assert_eq(0, (int) db_val('SELECT COUNT(*) FROM jobs'));
+    assert_eq(0, (int) db_val("SELECT COUNT(*) FROM jobs WHERE type = 'preview'"));
 });
 
 dbtest('önizleme: Office belgesi PDF\'e çevrilir (soffice varsa)', function () {

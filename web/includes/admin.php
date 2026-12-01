@@ -98,5 +98,6 @@ function admin_rerender_all(): int
             $n += (int) db_val('SELECT COUNT(*) FROM jobs') - $before;
         }
     }
-    return $n + videos_queue_missing()['queued'];
+    $n += videos_queue_missing()['queued'];
+    return $n + (function_exists('dates_backfill') ? dates_backfill()['queued'] : 0);
 }

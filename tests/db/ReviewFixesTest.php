@@ -84,6 +84,7 @@ dbtest('inceleme: Office işleri ayrı türde; genel işçi almaz, ağsız işç
     $u = mk_user();
     tools_override(['soffice' => '/usr/bin/soffice']);
     put($u, null, 'a.docx', 'PK-docx');
+    db_exec("DELETE FROM jobs WHERE type = 'meta'"); // tarih işi (dates.php) genel işçinindir
     $job = db_row('SELECT * FROM jobs ORDER BY id DESC LIMIT 1');
     assert_eq('office', $job['type']);
     assert_eq(null, job_claim('genel', job_types_general()));

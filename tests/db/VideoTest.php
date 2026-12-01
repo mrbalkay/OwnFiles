@@ -164,7 +164,7 @@ dbtest('video: yönetici yeniden üretimi ve CLI mevcut videoları kuyruğa koya
     $dry = videos_queue_missing(true);
     assert_eq(['videos' => 2, 'queued' => 1, 'pending' => 0, 'playable' => 1, 'ready' => 0, 'unsupported' => 0], $dry);
     assert_eq(0, (int) db_val('SELECT COUNT(*) FROM jobs'), 'deneme modunda iş konmaz');
-    assert_eq(1, admin_rerender_all(), 'küçük resimler var; yalnız HEVC için dönüşüm');
+    admin_rerender_all(); // küçük resimler var; yalnız HEVC için dönüşüm (+ tarih işleri)
     assert_eq(1, (int) db_val("SELECT COUNT(*) FROM jobs WHERE type = 'transcode'"));
     $again = videos_queue_missing();
     assert_eq([0, 1], [$again['queued'], $again['pending']], 'zaten kuyrukta');
@@ -199,10 +199,10 @@ dbtest('video: uzun süren dönüştürme işi 30 dakikada bayat sayılmaz', fun
 });
 
 dbtest('şema 4: video_probes kurulu; 004 migrasyonu tekrar çalıştırılabilir', function () {
-    assert_eq(4, SCHEMA_VERSION);
+    assert_true(SCHEMA_VERSION >= 4);
     $cols = db()->query('SHOW COLUMNS FROM video_probes')->fetchAll(PDO::FETCH_COLUMN);
     assert_eq(['sha256', 'container', 'vcodec', 'acodec', 'pix_fmt', 'width', 'height', 'duration', 'playable', 'probed_at'], $cols);
     site_setting_set('schema_version', '3');
     site_setting_cache_clear();
-    assert_eq(4, migrations_run());
+    assert_eq(SCHEMA_VERSION, migrations_run());
 });
