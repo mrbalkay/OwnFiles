@@ -33,11 +33,19 @@ GitHub Actions:
 ## İşlevler (spec §3)
 
 - **M1** Giriş: sunucu adresi (örnek `https://<makine>.<tailnet>.ts.net:8444`), e-posta, parola; jeton Keychain'de.
-- **M2** Sekmeler: Ana sayfa, Yıldızlı, Paylaşılanlar, Dosyalar; her sekmede arama (tür, tarih, sahip, yıldız filtreleri).
-- **M3** Liste/ızgara, sıralama (ad, değiştirilme, boyut), küçük resimler, aşağı çekip yenileme, ekmek kırıntısı.
-- **M4** QuickLook önizleme (önbelleğe indirip), önceki/sonraki.
+- **M2** Sekmeler: **Dosyalar** (açılışta seçili, kök klasör), Ana sayfa (önerilenler), Yıldızlı, Paylaşılanlar; her sekmede
+  arama (tür, tarih, sahip, yıldız filtreleri).
+- **M3** Her klasör ekranında önce **Klasörler** (kutucuk ızgarası), sonra **Dosyalar** (küçük resimli liste ya da ızgara);
+  sıralama Tarih / Ad / Boyut. Tarih dosyanın **kendi tarihidir** (`node.date`: EXIF çekim, video kayıt, PDF/Office
+  oluşturma, dosya adı…; ARCHITECTURE §3.1), yükleme tarihi Ayrıntılar'dadır. Bağlam menüsü önizlemeli, kaydırma
+  işlemleri, iskelet yükleme durumu, aşağı çekip yenileme, ekmek kırıntısı.
+- **M4** Videolar indirilmeden akışla oynatılır (AVPlayer, `nodes/{id}/video?quality=auto|original`, Bearer başlığı):
+  "Otomatik" sunucunun 720p akış kopyası, "Orijinal" +faststart kopya; hazırlanıyorsa 5 sn'de bir yeniden sorulur,
+  eski sunucuda indirip açılır. Diğer dosyalar QuickLook ile (önbelleğe indirip); önceki/sonraki.
 - **M5** Dosyanın kendisini paylaşım menüsüyle gönderme; bağlantı oluştur/kopyala (süre, parola, indirme izni); kişilerle paylaşım.
 - **M6** Fotoğraflar (çoklu), Dosyalar, kamera, belge tarama (PDF); 50 MB parçalı, kaldığı yerden devam eden yükleme, ilerleme.
+  Yüklemede dosyanın özgün tarihi `modified_at` olarak gönderilir (Fotoğraflar: kitaplık izni varsa PHAsset çekim tarihi;
+  Dosyalar: dosyanın tarihi). Dosyanın içinde tarih varsa sunucu onu tercih eder.
 - **M7** Yeni klasör, yeniden adlandır, taşı, kopyala, kopyasını oluştur, yıldız, çöp/geri yükle/kalıcı sil, ayrıntılar, sürümler, yorumlar.
 - **M8** Çevrimdışı kullanılabilir dosyalar (açılışta güncellenir).
 - **M9** Paylaşım uzantısı: başka uygulamadan Paylaş → "OwnFiles'a kaydet" → klasör seç → yükle. Sunucuya ulaşılamazsa

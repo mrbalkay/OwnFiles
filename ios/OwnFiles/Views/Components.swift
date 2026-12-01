@@ -115,7 +115,7 @@ struct NodeIcon: View {
                 .font(.system(size: max(7, size * 0.2), weight: .bold))
                 .foregroundStyle(.white)
                 .padding(max(2, size * 0.06))
-                .background(.black.opacity(0.55), in: Circle())
+                .background(Color.black.opacity(0.55), in: Circle())
                 .padding(max(2, size * 0.06))
         }
     }
@@ -144,7 +144,7 @@ struct NodeThumbnail: View {
                 Image(systemName: "play.circle.fill")
                     .font(.system(size: 34))
                     .symbolRenderingMode(.palette)
-                    .foregroundStyle(.white, .black.opacity(0.45))
+                    .foregroundStyle(Color.white, Color.black.opacity(0.45))
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))

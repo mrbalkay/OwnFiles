@@ -145,6 +145,24 @@ final class APIClient {
         return data
     }
 
+    /// Akış ucunun durumunu öğrenir (yalnız ilk 2 bayt istenir): 200/206 hazır, 202 hazırlanıyor, 409 oynatılamıyor.
+    /// 401 ve ağ hataları fırlatılır; diğer durum kodları döner.
+    func probe(_ path: String, query: [String: String] = [:]) async throws -> Int {
+        var req = authorized(url(path, query: query))
+        req.setValue("bytes=0-1", forHTTPHeaderField: "Range")
+        req.setValue("*/*", forHTTPHeaderField: "Accept")
+        let data: Data
+        let resp: URLResponse
+        do {
+            (data, resp) = try await session.data(for: req)
+        } catch {
+            throw APIError.wrap(transport: error)
+        }
+        guard let http = resp as? HTTPURLResponse else { throw APIError.invalidResponse }
+        if http.statusCode == 401 { try Self.check(data: data, response: resp) }
+        return http.statusCode
+    }
+
     /// Dosyayı indirir ve `destination`'a taşır (varsa üzerine yazar).
     func download(_ path: String, query: [String: String] = [:], to destination: URL, delegate: URLSessionTaskDelegate? = nil) async throws {
         var req = authorized(url(path, query: query))
