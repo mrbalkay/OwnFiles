@@ -126,7 +126,7 @@ a { color: var(--acc); }
 h2.sec-title { margin: 8px 0 12px; }
 .sec-head h2.sec-title { margin: 0; }
 
-.fgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(208px, 1fr)); gap: 12px; }
+.fgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: 12px; }
 .fcard { position: relative; display: flex; align-items: center; gap: 12px; height: 52px; padding: 0 4px 0 14px; background: var(--card); border: 1px solid transparent; border-radius: var(--r-lg); cursor: default; user-select: none; min-width: 0; }
 .fcard:hover { background: var(--card-h); }
 .fcard.selected { background: var(--sel); border-color: var(--sel-line); }
@@ -200,7 +200,7 @@ h2.sec-title { margin: 8px 0 12px; }
 .skeleton { padding-top: 8px; }
 .sk { display: block; background: linear-gradient(90deg, var(--sk) 0, var(--sk-2) 40%, var(--sk) 80%); background-size: 400% 100%; border-radius: var(--r-sm); animation: sk 1.4s ease-in-out infinite; }
 .sk-title { width: 180px; height: 22px; margin: 16px 0 24px; }
-.sk-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(208px, 1fr)); gap: 12px; margin-bottom: 32px; }
+.sk-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: 12px; margin-bottom: 32px; }
 .sk-card { height: 52px; border-radius: var(--r-lg); }
 .sk-row { display: flex; align-items: center; gap: 16px; height: 48px; padding: 0 12px; border-bottom: 1px solid var(--line-2); }
 .sk-ico { width: 24px; height: 24px; }

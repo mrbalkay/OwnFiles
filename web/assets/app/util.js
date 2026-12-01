@@ -27,7 +27,7 @@ export function fmtBytes(b) {
   const u = ['B', 'KB', 'MB', 'GB', 'TB'];
   let i = 0, n = b;
   while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
-  return (i === 0 ? n : n.toFixed(n < 10 ? 1 : 0)).toLocaleString(OF.locale) + ' ' + u[i];
+  return (i === 0 ? n : Number(n.toFixed(n < 10 ? 1 : 0))).toLocaleString(OF.locale) + ' ' + u[i];
 }
 
 export function fmtDate(iso) {
