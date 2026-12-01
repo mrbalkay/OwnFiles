@@ -43,7 +43,7 @@ function upload_clean_relpath(?string $rel): ?string
 /**
  * İstemcinin bildirdiği özgün değiştirilme zamanı (dosyanın tarihi için; dates.php "client"). ISO-8601 (web:
  * File.lastModified, iOS: dosyanın/PHAsset'in tarihi) ya da milisaniye cinsinden Unix zamanı. Boş → null;
- * çözülemeyen değer 422 field=modified_at; makul aralık dışı (1971 öncesi, gelecek) yok sayılır.
+ * ofsetsiz ISO yerel saat sayılır; çözülemeyen değer 422 field=modified_at; makul aralık dışı (1971 öncesi, gelecek) yok sayılır.
  */
 function upload_clean_modified($v): ?string
 {
@@ -54,7 +54,7 @@ function upload_clean_modified($v): ?string
         $d = (new DateTimeImmutable('@' . intdiv((int) $v, 1000)));
     } elseif (is_string($v) && preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/', $v)) {
         try {
-            $d = new DateTimeImmutable($v);
+            $d = new DateTimeImmutable($v, cdate_tz()); // ofsetsiz değer yerel saat (dates.timezone)
         } catch (Throwable $e) {
             throw new ValidationError('invalid_date', 'modified_at');
         }

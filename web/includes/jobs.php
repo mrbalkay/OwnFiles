@@ -89,13 +89,36 @@ function job_handlers(): array
     return array_merge($h, $GLOBALS['__of_job_handlers_extra'] ?? []);
 }
 
-/** $budgetSec süresince iş işler; işlenen iş sayısını döner. */
-/** Genel işçinin (ve cron'un) aldığı iş türleri: Office dönüşümleri hariç her şey. */
-function job_types_general(): array
+/** Uzun video işleri (saatler sürebilir): ayrı video işçisi (ownfiles-video.service, --types=video) varsa onundur. */
+function job_types_video(): array
 {
-    return array_values(array_diff(array_keys(job_handlers()), ['office']));
+    return ['proxy', 'remux', 'transcode'];
 }
 
+/** Video işçisi çalışıyor mu: son 3 dakikada görüldü ya da şu an bir iş işliyor (kimliği "video-" ile başlar). */
+function job_video_worker_alive(): bool
+{
+    // Doğrudan okunur: uzun süren işçide site_setting önbelleği bayat olabilir.
+    if (time() - (int) db_val("SELECT value FROM site_settings WHERE `key` = 'video_worker_last_seen'") < 180) {
+        return true;
+    }
+    return db_val("SELECT 1 FROM jobs WHERE status = 'running' AND locked_by LIKE 'video-%' LIMIT 1") !== null;
+}
+
+/**
+ * Genel işçinin (ve cron'un) aldığı iş türleri: Office dönüşümleri hariç her şey. Video işçisi çalışıyorsa uzun
+ * video işleri de hariç: dakikalar süren bir 720p kodlaması yeni yüklemelerin önizlemelerini ve tarihlerini bekletmez.
+ */
+function job_types_general(): array
+{
+    $skip = ['office'];
+    if (job_video_worker_alive()) {
+        $skip = array_merge($skip, job_types_video());
+    }
+    return array_values(array_diff(array_keys(job_handlers()), $skip));
+}
+
+/** $budgetSec süresince iş işler; işlenen iş sayısını döner. */
 function jobs_run_for(int $budgetSec, string $workerId, ?array $types = null): int
 {
     $deadline = microtime(true) + $budgetSec;

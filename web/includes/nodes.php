@@ -13,8 +13,8 @@ const NODE_SELECT = 'SELECT n.*, v.blob_sha256, ou.name AS owner_name,
     (SELECT COUNT(*) FROM node_comments nc WHERE nc.node_id = n.id) AS comment_count,
     EXISTS (SELECT 1 FROM node_members nm WHERE nm.node_id = n.id) AS is_shared
     FROM nodes n LEFT JOIN file_versions v ON v.id = n.current_version_id LEFT JOIN users ou ON ou.id = n.user_id';
-/** Düğümün tarihi (dosyanın kendi tarihi; yoksa oluşturulma): sıralama ve tarih filtreleri. */
-const NODE_DATE_SQL = 'COALESCE(n.content_date, n.created_at)';
+/** Düğümün tarihi (dosya: kendi tarihi, yoksa oluşturulma; klasör: son değişiklik): sıralama ve tarih filtreleri. node_json 'date' ile aynı. */
+const NODE_DATE_SQL = "IF(n.kind = 'folder', n.updated_at, COALESCE(n.content_date, n.created_at))";
 const ROLE_RANK = ['viewer' => 1, 'commenter' => 2, 'editor' => 3, 'owner' => 4];
 const MEMBER_ROLES = ['viewer', 'commenter', 'editor'];
 const NODE_MAX_DEPTH = 256;
@@ -210,7 +210,7 @@ function node_json(array $r): array
         'trashed_at' => iso($r['trashed_at']),
         'created_at' => iso($r['created_at']),
         'updated_at' => iso($r['updated_at']),
-        'date' => iso($r['content_date'] ?? null) ?? iso($r['created_at']),
+        'date' => $r['kind'] === 'folder' ? iso($r['updated_at']) : (iso($r['content_date'] ?? null) ?? iso($r['created_at'])),
         'date_source' => $r['content_date_source'] ?? null,
         'version' => (int) $r['version'],
         'has_preview' => $sha !== null && function_exists('preview_status') && preview_status($sha, 'thumb') === 'ready',

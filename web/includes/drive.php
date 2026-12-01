@@ -397,7 +397,7 @@ function search_nodes(int $u, array $q): array
     $before = search_date($q['before'] ?? null, 'before', $tz, true);
     foreach ([['>=', $from], ['<', $to], ['>=', $after], ['<', $before]] as [$op, $val]) {
         if ($val !== null) {
-            $where[] = NODE_DATE_SQL . " $op ?"; // dosyanın kendi tarihi (content_date ?? created_at)
+            $where[] = NODE_DATE_SQL . " $op ?"; // dosyanın kendi tarihi (content_date ?? created_at; klasörde updated_at)
             $args[] = $val;
             $filtered = true;
         }
@@ -457,7 +457,7 @@ function search_nodes(int $u, array $q): array
             }
         }
     }
-    $date = fn(array $r) => (string) ($r['content_date'] ?? $r['created_at']);
+    $date = fn(array $r) => (string) ($r['kind'] === 'folder' ? $r['updated_at'] : ($r['content_date'] ?? $r['created_at']));
     usort($rows, fn($x, $y) => (($y['kind'] === 'folder') <=> ($x['kind'] === 'folder')) ?: strcmp($date($y), $date($x)));
     return array_slice($rows, 0, $limit);
 }

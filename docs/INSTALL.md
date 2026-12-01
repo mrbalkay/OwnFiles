@@ -25,8 +25,9 @@ systemd birimleri. Erişim yalnız Tailscale üzerindendir; yedeği OwnMemories'
    (Office dosyaları yine indirilebilir, iPhone'da zaten açılır).
 3. Betiğin sonunda yazan adresi açın (`https://<makine>…:8444/setup.php`) ve veritabanı parolasını, depo klasörünü
    (`/srv/ownfiles`) ve uygulama adresini girin; yönetici hesabınızı oluşturun.
-4. İşçileri başlatın: `sudo systemctl start ownfiles-worker ownfiles-office` (ikincisi yalnız `--with-office` ile; Office
-   belgelerini **ağ bağlantısı olmadan** PDF'e çevirir, veritabanına Unix soketiyle bağlanır)
+4. İşçileri başlatın: `sudo systemctl start ownfiles-worker ownfiles-video ownfiles-office` (`ownfiles-video` uzun video
+   kodlamalarını ayrı yapar; `ownfiles-office` yalnız `--with-office` ile; Office belgelerini **ağ bağlantısı olmadan** PDF'e
+   çevirir, veritabanına Unix soketiyle bağlanır)
 5. Yönetim → Sistem'de araçların (vips, ffmpeg, ffprobe, pdftoppm, pdfinfo, exiftool, soffice) "var" olduğunu görün.
 
 ### Hızlı video oynatma (büyük videolar, HEVC/H.265)
@@ -44,8 +45,8 @@ systemd birimleri. Erişim yalnız Tailscale üzerindendir; yedeği OwnMemories'
   istenince üretilir.
 
 Kopya hazırlanırken görüntüleyici "Video tarayıcı için hazırlanıyor…" gösterir (oynatılabilir videolar beklemeden orijinalden
-oynar); "İndir" her zaman orijinali verir. Uzun bir video dakikalarca CPU kullanabilir; kodlamayı yalnız `ownfiles-worker`
-(ya da cron) yapar. Güncellemeden önce yüklenmiş videolar için işler, güncellemeden sonra işçi tarafından **bir kez kendiliğinden**
+oynar); "İndir" her zaman orijinali verir. Uzun bir video dakikalarca CPU kullanabilir; kodlamayı ayrı `ownfiles-video` işçisi (yoksa `ownfiles-worker`
+ya da cron) yapar, böylece yeni yüklemelerin önizlemeleri kodlamanın bitmesini beklemez. Güncellemeden önce yüklenmiş videolar için işler, güncellemeden sonra işçi tarafından **bir kez kendiliğinden**
 kuyruğa konur; elle de çalıştırılabilir:
 
 ```bash

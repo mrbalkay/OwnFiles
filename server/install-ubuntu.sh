@@ -76,11 +76,14 @@ for u in ownfiles-worker.service ownfiles-cron.service ownfiles-cron.timer; do
   install -m 0644 "$SRC/server/$u" "/etc/systemd/system/$u"
 done
 install -m 0644 "$SRC/server/ownfiles-office.service" /etc/systemd/system/ownfiles-office.service
+install -m 0644 "$SRC/server/ownfiles-video.service" /etc/systemd/system/ownfiles-video.service
 systemctl daemon-reload
 systemctl enable --now ownfiles-cron.timer
 systemctl enable ownfiles-worker.service
 # Office önizlemesi ayrı, ağsız işçide (PrivateNetwork=yes); LibreOffice yoksa kurulmaz.
 if command -v soffice >/dev/null; then systemctl enable ownfiles-office.service; fi
+# Uzun video kodlamaları ayrı işçide; önizlemeler onların arkasında beklemez.
+if command -v ffmpeg >/dev/null; then systemctl enable ownfiles-video.service; fi
 
 echo "==> Tailscale (https://<makine>.<tailnet>.ts.net:$TS_PORT → 127.0.0.1:$PORT)"
 if command -v tailscale >/dev/null && tailscale status >/dev/null 2>&1; then
@@ -98,7 +101,7 @@ Kurulum hazır. Sıradaki adımlar:
        Veritabanı: $DB_NAME   Kullanıcı: $DB_USER   Parola: $DB_PASS
        Depolama klasörü: $STORAGE
        Uygulama adresi: https://$NAME:$TS_PORT
-  2) Kurulumdan sonra işçileri başlatın:  sudo systemctl start ownfiles-worker ownfiles-office
+  2) Kurulumdan sonra işçileri başlatın:  sudo systemctl start ownfiles-worker ownfiles-video ownfiles-office
   3) Bağlantıyla paylaşım (Tailscale kullanmayanlar için):  sudo bash $DEST/server/setup-share.sh
   4) YEDEK (ÖNEMLİ): OwnFiles'ı OwnMemories yedeğine ekleyin → docs/INSTALL.md "Yedek"
 Bu parolayı not alın; tekrar gösterilmeyecek.
