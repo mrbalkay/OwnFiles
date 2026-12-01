@@ -116,13 +116,15 @@ try {
         serve_file($p, str_ends_with($p, '.webp') ? 'image/webp' : 'image/jpeg', 'thumb', true);
     }
     if ($action === 'video') {
-        // Tarayıcı için web kopyası (HEVC vb. videolar; video.php). Görüntüleme izni "raw" videoyla aynı.
-        $web = $node['kind'] === 'file' && !empty($node['blob_sha256']) && preview_kind($node['mime'], $node['name']) === 'video'
-            ? video_web_find($node['blob_sha256']) : null;
-        if ($web === null) {
+        // Oynatma için en hızlı hazır dosya (720p akış kopyası → web kopyası → +faststart → oynatılabilir orijinal; video.php).
+        // Görüntüleme izni "raw" videoyla aynı.
+        $pick = $node['kind'] === 'file' && !empty($node['blob_sha256']) && preview_kind($node['mime'], $node['name']) === 'video'
+            ? share_video_pick($node) : null;
+        if ($pick === null) {
             sp_error(404, t('common.not_found'));
         }
-        serve_file($web, 'video/mp4', pathinfo($node['name'], PATHINFO_FILENAME) . '.mp4', true);
+        header('X-Video-Variant: ' . $pick['variant']);
+        serve_file($pick['path'], $pick['mime'], $pick['variant'] === 'original' ? $node['name'] : pathinfo($node['name'], PATHINFO_FILENAME) . '.mp4', true);
     }
     if ($action === 'raw' || $action === 'dl') {
         if ($node['kind'] !== 'file' || empty($node['blob_sha256']) || !is_file(blob_path($node['blob_sha256']))) {
@@ -203,8 +205,9 @@ try {
         } elseif ($kind === 'image' && derived_find((string) $node['blob_sha256'], 'thumb') !== null) {
             $html .= '<img src="' . $q(['n' => $node['id'], 'a' => 'thumb']) . '" alt="">';
         } elseif ($kind === 'video') {
-            $src = video_web_find((string) $node['blob_sha256']) !== null ? $q(['n' => $node['id'], 'a' => 'video']) : $raw;
-            $html .= '<video src="' . $src . '" controls playsinline preload="metadata"></video>';
+            $src = share_video_pick($node) !== null ? $q(['n' => $node['id'], 'a' => 'video']) : $raw;
+            $poster = derived_find((string) $node['blob_sha256'], 'thumb') !== null ? ' poster="' . $q(['n' => $node['id'], 'a' => 'thumb']) . '"' : '';
+            $html .= '<video src="' . $src . '"' . $poster . ' controls playsinline preload="metadata"></video>';
         } elseif (str_starts_with($node['mime'], 'audio/')) {
             $html .= '<audio src="' . $raw . '" controls preload="metadata"></audio>';
         } elseif ($kind === 'pdf' || ($kind === 'office' && derived_find((string) $node['blob_sha256'], 'pdf') !== null)) {

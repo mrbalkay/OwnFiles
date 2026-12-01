@@ -77,6 +77,9 @@ if ($method === 'PUT' && !$jsonPut) {
 
 $res = api_route($method, $route, $user, $body, $query, $stream);
 if (isset($res['file'])) {
+    foreach ((array) ($res['file']['headers'] ?? []) as $hk => $hv) {
+        header($hk . ': ' . preg_replace('/[^\x20-\x7e]/', '', (string) $hv));
+    }
     serve_file($res['file']['path'], $res['file']['mime'], $res['file']['name'], (bool) ($res['file']['inline'] ?? false));
 }
 if (isset($res['svg'])) {

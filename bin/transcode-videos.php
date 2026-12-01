@@ -1,9 +1,10 @@
 <?php
 /**
- * OwnFiles — var olan videolar için tarayıcı kopyası işlerini kuyruğa koyar (HEVC/H.265 vb.; docs/ARCHITECTURE.md "Video").
+ * OwnFiles — var olan videolar için hızlı oynatma kopyalarının işlerini kuyruğa koyar (docs/ARCHITECTURE.md §6 "Video").
  *   sudo -u www-data php bin/transcode-videos.php [--dry-run]
- * Her güncel video ffprobe ile yoklanır (sonuç saklanır); web kopyası olmayan ve tarayıcıda oynatılamayanlar için
- * 'transcode' işi konur. Dönüştürmeyi işçi (bin/worker.php) ya da cron yapar. --dry-run: yalnız sayar, iş koymaz.
+ * Her güncel video ffprobe ile yoklanır (sonuç saklanır); eksikse 'proxy' (720p H.264 akış kopyası; büyük ya da tarayıcıda
+ * oynatılamayan videolar) ve 'remux' (moov atomu sonda olan oynatılabilir MP4/MOV'un kayıpsız +faststart kopyası) işleri
+ * konur. Kodlamayı işçi (bin/worker.php) ya da cron yapar. --dry-run: yalnız sayar, iş koymaz.
  */
 declare(strict_types=1);
 
@@ -22,6 +23,6 @@ if (!$t['ffprobe'] || !$t['ffmpeg']) {
     fwrite(STDERR, "UYARI: ffmpeg/ffprobe bulunamadı; videolar yoklanamaz ya da dönüştürülemez (sudo apt install ffmpeg).\n");
 }
 $r = videos_queue_missing($dry);
-printf("Video: %d · %s: %d · zaten kuyrukta: %d · tarayıcıda oynatılabilir: %d · web kopyası hazır: %d · desteklenmiyor: %d\n",
-    $r['videos'], $dry ? 'Kuyruğa konacak' : 'Kuyruğa kondu', $r['queued'], $r['pending'], $r['playable'], $r['ready'], $r['unsupported']);
+printf("Video: %d · iş %s: %d · zaten kuyrukta: %d · tarayıcıda oynatılabilir: %d · kopyaları hazır: %d · desteklenmiyor: %d\n",
+    $r['videos'], $dry ? 'kuyruğa konacak' : 'kuyruğa kondu', $r['queued'], $r['pending'], $r['playable'], $r['ready'], $r['unsupported']);
 exit(0);
