@@ -38,7 +38,6 @@ $initial = mb_strtoupper(mb_substr((string) $user['name'], 0, 1));
     <nav class="nav" id="nav"></nav>
     <div class="me">
       <div class="me-name"><span class="me-avatar" aria-hidden="true"><?= e($initial) ?></span><span><?= e($user['name']) ?></span></div>
-      <div class="me-bar" id="usageBar" aria-hidden="true"><i></i></div>
       <a class="me-usage" id="usage" href="#/storage"></a>
       <button type="button" class="linklike me-pair" id="pairBtn"><?= e(t('app.pair_link')) ?></button>
       <div class="me-links">

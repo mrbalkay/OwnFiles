@@ -339,12 +339,25 @@ struct UsageResponse: Codable {
     let quotaBytes: Int64?
     let trashBytes: Int64?
     let versionsBytes: Int64?
+    /// Sunucu diski; yalnız yönetici hesaplarına gelir.
+    let disk: DiskInfo?
 
     enum CodingKeys: String, CodingKey {
+        case disk
         case usedBytes = "used_bytes"
         case quotaBytes = "quota_bytes"
         case trashBytes = "trash_bytes"
         case versionsBytes = "versions_bytes"
+    }
+}
+
+struct DiskInfo: Codable, Equatable {
+    let totalBytes: Int64
+    let freeBytes: Int64
+
+    enum CodingKeys: String, CodingKey {
+        case totalBytes = "total_bytes"
+        case freeBytes = "free_bytes"
     }
 }
 

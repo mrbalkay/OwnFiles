@@ -10,6 +10,7 @@ import { openViewer } from './preview.js';
 import { tabbedPanel } from './panel.js';
 import { renderEditor, leaveEditor, editorHash } from './editor.js';
 import { appsMenu, pairDialog } from './integrate.js';
+import { storageCard, miniRing, storageModel } from './storage-chart.js';
 
 const $ = (id) => document.getElementById(id);
 const view = $('view');
@@ -163,11 +164,13 @@ async function loadInner(r) {
 async function usage() {
   try {
     const u = await get('usage');
-    $('usage').textContent = u.quota_bytes ? t('usage_quota', { used: fmtBytes(u.used_bytes), quota: fmtBytes(u.quota_bytes) }) : t('usage', { used: fmtBytes(u.used_bytes) });
-    const pct = u.quota_bytes ? Math.min(100, u.used_bytes * 100 / u.quota_bytes) : 0;
-    $('usageBar').hidden = !u.quota_bytes;
-    $('usageBar').classList.toggle('warn', pct > 90);
-    $('usageBar').firstChild.style.width = pct + '%';
+    const m = storageModel(u);
+    const text = m.mode === 'quota' ? t('usage_quota', { used: fmtBytes(u.used_bytes), quota: fmtBytes(u.quota_bytes) })
+      : m.mode === 'disk' ? t('usage_disk', { used: fmtBytes(u.used_bytes), free: fmtBytes(m.free) })
+        : t('usage', { used: fmtBytes(u.used_bytes) });
+    const ring = miniRing(u);
+    $('usage').replaceChildren(...(ring ? [ring] : []), el('span', {}, text));
+    $('usage').classList.toggle('warn', m.warn);
   } catch { /* yok say */ }
 }
 
@@ -384,18 +387,8 @@ function renderHome() {
 
 function renderStorageHead() {
   const s = S.storage || { used_bytes: 0, quota_bytes: null, trash_bytes: 0, versions_bytes: 0 };
-  const pct = s.quota_bytes ? Math.min(100, s.used_bytes * 100 / s.quota_bytes) : 0;
-  const filesBytes = Math.max(0, s.used_bytes - s.trash_bytes - s.versions_bytes);
-  const seg = (bytes, cls) => { const i = el('i', { class: cls }); i.style.width = (s.quota_bytes ? bytes * 100 / s.quota_bytes : (s.used_bytes ? bytes * 100 / s.used_bytes : 0)) + '%'; return i; };
-  return el('section', { class: 'storage-card' },
-    el('div', { class: 'st-big' }, el('b', {}, fmtBytes(s.used_bytes)), s.quota_bytes ? el('span', {}, ' / ' + fmtBytes(s.quota_bytes) + ' · ' + t('used_pct', { n: Math.round(pct) })) : el('span', {}, ' ' + t('st_used'))),
-    el('div', { class: 'st-bar' + (pct > 90 ? ' warn' : '') }, seg(filesBytes, 's-files'), seg(s.versions_bytes, 's-ver'), seg(s.trash_bytes, 's-trash')),
-    el('ul', { class: 'st-legend' },
-      el('li', {}, el('i', { class: 's-files' }), t('st_files'), el('b', {}, fmtBytes(filesBytes))),
-      el('li', {}, el('i', { class: 's-ver' }), t('st_versions'), el('b', {}, fmtBytes(s.versions_bytes))),
-      el('li', {}, el('i', { class: 's-trash' }), t('trash'), el('b', {}, fmtBytes(s.trash_bytes)),
-        s.trash_bytes > 0 ? el('button', { type: 'button', class: 'btn btn-danger', onclick: emptyTrash }, t('empty_trash_btn')) : null)),
-    el('h2', { class: 'sec-title' }, t('st_largest')));
+  const empty = s.trash_bytes > 0 ? el('li', { class: 'act' }, el('button', { type: 'button', class: 'btn btn-danger', onclick: emptyTrash }, t('empty_trash_btn'))) : null;
+  return el('div', {}, storageCard(s, empty), el('h2', { class: 'sec-title' }, t('st_largest')));
 }
 
 async function storageMore() {

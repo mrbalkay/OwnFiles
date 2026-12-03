@@ -344,7 +344,24 @@ function api_usage(array $user): array
     $r = db_row('SELECT quota_bytes, used_bytes FROM users WHERE id = ?', [$u]);
     $trash = (int) db_val('SELECT COALESCE(SUM(v.size), 0) FROM file_versions v JOIN nodes n ON n.id = v.node_id WHERE n.user_id = ? AND n.trashed_at IS NOT NULL', [$u]);
     $old = (int) db_val('SELECT COALESCE(SUM(v.size), 0) FROM file_versions v JOIN nodes n ON n.id = v.node_id WHERE n.user_id = ? AND n.trashed_at IS NULL AND v.id <> n.current_version_id', [$u]);
-    return api_ok(['used_bytes' => (int) $r['used_bytes'], 'quota_bytes' => $r['quota_bytes'] !== null ? (int) $r['quota_bytes'] : null, 'trash_bytes' => $trash, 'versions_bytes' => $old]);
+    $out = ['used_bytes' => (int) $r['used_bytes'], 'quota_bytes' => $r['quota_bytes'] !== null ? (int) $r['quota_bytes'] : null, 'trash_bytes' => $trash, 'versions_bytes' => $old];
+    // Sunucu diski (toplam/boş) yalnız yöneticiye gösterilir; salt okunur sorgu.
+    if ((int) ($user['is_admin'] ?? 0)) {
+        $out['disk'] = storage_disk_info();
+    }
+    return api_ok($out);
+}
+
+/** Depolama kökünün bulunduğu diskin toplam ve boş alanı (bayt); okunamazsa null. */
+function storage_disk_info(): ?array
+{
+    $root = storage_root();
+    $total = is_dir($root) ? @disk_total_space($root) : false;
+    $free = is_dir($root) ? @disk_free_space($root) : false;
+    if (!$total || $free === false) {
+        return null;
+    }
+    return ['total_bytes' => (int) $total, 'free_bytes' => (int) $free];
 }
 
 function api_zip_create(array $user, array $b): array
