@@ -80,6 +80,15 @@ dbtest('api: yükleme, içerik, sürümler, arama, son, kullanım, değişiklikl
     assert_true(in_array($t['status'], [200, 202], true));
 });
 
+dbtest('api: kullanım — disk bilgisi yalnız yöneticiye', function () {
+    $u = mk_user();
+    assert_true(!array_key_exists('disk', call('GET', '/v1/usage', $u)['json']), 'normal kullanıcı diski görmez');
+    assert_true(!array_key_exists('disk', call('GET', '/v1/storage', $u)['json']), 'depolama sayfası da göstermez');
+    $admin = user_create('admin@test.local', 'parola-12345', 'Yönetici', true, null);
+    $d = call('GET', '/v1/usage', $admin)['json']['disk'];
+    assert_true($d === null || ($d['total_bytes'] > 0 && $d['free_bytes'] >= 0 && $d['free_bytes'] <= $d['total_bytes']));
+});
+
 dbtest('api: zip indir, başkasının düğümü 404', function () {
     $u = mk_user();
     $v = mk_user('b@test.local');
