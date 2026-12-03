@@ -197,7 +197,7 @@ Listeler, sıralama (`sort=date`) ve tarih filtreleri dosyanın kopyalandığı/
 | GET | `nodes/{id}/versions/{vid}/content` | – | o sürümün içeriği (ek olarak) |
 | GET | `search` | `q` (≤ 200), `type`, `modified`, `after`, `before`, `day`, `owner`, `starred`, `in`, `limit≤200` | `{nodes}` — ad içinde, büyük/küçük harf ve aksan duyarsız, çöp hariç; kendi düğümlerim ve bana paylaşılanlar (§4.1) |
 | GET | `starred` · `recent` · `trash` | – | `{nodes}` (`starred`: kendi yıldızlılarım + paylaşılanlardaki kişisel yıldızlarım; `recent`: son değişen 100 dosyam; `trash`: yalnız kökler) |
-| GET | `usage` | – | `{used_bytes, quota_bytes, trash_bytes, versions_bytes}` |
+| GET | `usage` | – | `{used_bytes, quota_bytes, trash_bytes, versions_bytes, disk?}`; `disk` = `{total_bytes, free_bytes}` (depolama kökünün diski) yalnız yöneticiye, okunamazsa `null`. `storage` cevabı da aynı alanları içerir |
 | GET | `changes` | `cursor` (0 = baştan), `limit≤5000` | `{changes:[{seq,node_id,op,at,node\|null}], cursor, more}` — eşitleme istemcileri için |
 | POST | `zip` | `{ids}` | `{download:"zip/<token>", name, size}` (toplam ≤ `zip.max_bytes`, 4 GB) |
 | GET | `zip/{token}` | `name=` | zip (1 saat geçerli, yalnız oluşturan kullanıcı) |
