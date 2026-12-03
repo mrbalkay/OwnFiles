@@ -27,16 +27,7 @@ struct AccountView: View {
                 }
                 Section("Depolama") {
                     if let usage {
-                        VStack(alignment: .leading, spacing: 6) {
-                            if let f = ByteFormat.fraction(used: usage.usedBytes, quota: usage.quotaBytes) {
-                                ProgressView(value: f)
-                            }
-                            Text(ByteFormat.usage(used: usage.usedBytes, quota: usage.quotaBytes))
-                            if let t = usage.trashBytes, let v = usage.versionsBytes {
-                                Text("Çöp: \(ByteFormat.string(t)) · Eski sürümler: \(ByteFormat.string(v))")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
+                        StorageChartView(usage: usage)
                     } else {
                         ProgressView()
                     }

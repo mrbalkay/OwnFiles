@@ -254,3 +254,40 @@ final class OfflineIndexTests: XCTestCase {
         XCTAssertEqual(OfflineIndex.load(from: url), idx)
     }
 }
+
+final class StorageChartTests: XCTestCase {
+    private func usage(_ json: String) throws -> UsageResponse {
+        try JSONDecoder().decode(UsageResponse.self, from: Data(json.utf8))
+    }
+
+    func testQuotaBasis() throws {
+        let m = StorageChartModel(try usage(#"{"used_bytes":80,"quota_bytes":100,"trash_bytes":5,"versions_bytes":15}"#))
+        XCTAssertEqual(m.basis, .quota)
+        XCTAssertEqual(m.free, 20)
+        XCTAssertEqual(m.segments.map(\.bytes), [60, 15, 5])
+        XCTAssertEqual(m.fraction!, 0.8, accuracy: 0.0001)
+        XCTAssertFalse(m.isWarning)
+    }
+
+    func testAdminDiskBasisAddsOtherData() throws {
+        let m = StorageChartModel(try usage(#"{"used_bytes":100,"quota_bytes":null,"trash_bytes":0,"versions_bytes":0,"disk":{"total_bytes":1000,"free_bytes":600}}"#))
+        XCTAssertEqual(m.basis, .disk)
+        XCTAssertEqual(m.capacity, 1000)
+        XCTAssertEqual(m.free, 600)
+        XCTAssertEqual(m.segments.last?.kind, .other)
+        XCTAssertEqual(m.segments.last?.bytes, 300)
+        XCTAssertEqual(m.visibleSegments.map(\.kind), [.files, .other])
+    }
+
+    func testNoQuotaNoDisk() throws {
+        let m = StorageChartModel(try usage(#"{"used_bytes":10,"quota_bytes":null,"trash_bytes":1,"versions_bytes":2}"#))
+        XCTAssertEqual(m.basis, .none)
+        XCTAssertNil(m.free)
+        XCTAssertNil(m.fraction)
+        XCTAssertNil(m.disk)
+    }
+
+    func testWarningAtNinetyPercent() throws {
+        XCTAssertTrue(StorageChartModel(try usage(#"{"used_bytes":95,"quota_bytes":100}"#)).isWarning)
+    }
+}
