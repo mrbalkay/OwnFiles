@@ -1,76 +1,54 @@
-// OwnFiles — yükleme kuyruğu: 3 paralel dosya, 50 MB parçalar, kesintide kaldığı yerden devam.
-import { el, t, fmtBytes, OF, errMsg } from './util.js';
-import { api, post, get, ApiError } from './api.js';
+// OwnFiles — yükleme kuyruğu: 3 paralel dosya, 50 MB parçalar, kesintide kaldığı yerden devam, dosya bazında duraklat/devam.
+// Kuyruk: upload-queue.js; sağ alt panel ve #/uploads sayfası: upload-ui.js (OwnMemories ile ortak).
+import { el, t, fmtBytes, OF, errMsg, toast } from './util.js';
+import { api, post, get, del, ApiError } from './api.js';
+import { confirmBox } from './dialogs.js';
+import { UploadQueue, xhrPut } from './upload-queue.js';
+import { createUploadUI } from './upload-ui.js';
 
-const PARALLEL = 3;
 const HASH_MAX = 100 * 1024 * 1024; // bundan büyük dosyalarda özet sunucuda hesaplanır
-const queue = [];
-let running = 0;
 let onDone = () => {};
-let doneCount = 0;
-let failCount = 0;
-let closeTimer = null;
-const AUTO_CLOSE_MS = 5000;
+let doneTimer = null;
 
 export function setUploadDoneHandler(fn) { onDone = fn; }
 
+const queue = new UploadQueue({
+  parallel: 3,
+  // Sunucu hata kodlarını (quota_exceeded vb.) kullanıcı diline çevir.
+  run: (job, ctl) => upload(job, ctl).catch((e) => { throw e instanceof ApiError ? new Error(errMsg(e)) : e; }),
+  cancelRemote: (job) => del(`uploads/${job.serverId}`),
+  report: (job) => {
+    post('uploads/history', { filename: job.name, size: job.size, status: job.status, error: job.error || null, upload_id: job.serverId,
+      relative_path: job.relPath || null, parent_id: job.ctx.parentId && job.ctx.parentId !== 'root' ? job.ctx.parentId : null }).catch(() => { /* yok say */ });
+  },
+  onFinished: () => {
+    // Kuyruk boşalınca listeyi bir kez tazele.
+    clearTimeout(doneTimer);
+    doneTimer = setTimeout(() => { const s = queue.stats(); if (!s.running && !s.queued) onDone(); }, 300);
+  },
+});
+
+const ui = createUploadUI(queue, {
+  h: el, t, bytes: fmtBytes, locale: OF.locale,
+  toast: (m) => toast(m), confirm: (title, text, ok) => confirmBox(text, ok),
+  pickFiles: () => document.getElementById('fileInput').click(),
+  hrefFor: (it) => ((it.node_id || it.ref) ? '#/files/' + (it.node_id || it.ref) : null),
+  api: {
+    pending: async () => (await get('uploads')).uploads.map((r) => ({ ...r, ctx: { parentId: r.parent_id || 'root', relPath: r.relative_path || '', targetNodeId: r.target_node_id } })),
+    history: (q) => get('uploads/history?' + new URLSearchParams(Object.entries(q).filter(([, v]) => v !== '' && v !== null && v !== undefined))),
+    clearHistory: () => api('DELETE', 'uploads/history', {}),
+  },
+});
+
+export const renderUploadsPage = (box) => ui.renderPage(box);
+
 /** items: [{file, parentId, relPath, onConflict, targetNodeId?, onFinish?}] — targetNodeId: o dosyaya yeni sürüm (W12). */
 export function enqueue(items) {
-  for (const it of items) {
-    const row = el('li', {}, el('div', { class: 'u-name' }, el('span', {}, it.relPath ? it.relPath + '/' + it.file.name : it.file.name), el('span', { class: 'u-state' }, t('hashing'))),
-      el('progress', { max: 100, value: 0 }));
-    it.row = row;
-    queue.push(it);
-    panel().querySelector('ul').append(row);
-  }
-  pump();
-}
-
-function closePanel() {
-  if (running > 0 || queue.length) return;
-  const box = document.getElementById('uploads');
-  box.hidden = true;
-  box.replaceChildren();
-  doneCount = 0;
-  failCount = 0;
-}
-
-function panel() {
-  clearTimeout(closeTimer);
-  const box = document.getElementById('uploads');
-  if (!box.firstChild) {
-    box.append(el('header', {}, el('span', { class: 'u-title' }, t('uploads_title')),
-      el('button', { type: 'button', class: 'icon-btn', 'aria-label': t('close'), onclick: closePanel }, '×')), el('ul'));
-  }
-  box.hidden = false;
-  return box;
-}
-
-function setState(it, text, cls = '', pct = null) {
-  const s = it.row.querySelector('.u-state');
-  s.textContent = text;
-  s.className = 'u-state ' + cls;
-  if (pct !== null) it.row.querySelector('progress').value = pct;
-}
-
-function pump() {
-  while (running < PARALLEL && queue.length) {
-    const it = queue.shift();
-    running++;
-    upload(it).catch((e) => { failCount++; setState(it, t('upload_failed') + ': ' + errMsg(e), 'bad'); })
-      .finally(() => {
-        running--;
-        if (running === 0 && !queue.length) {
-          const title = document.querySelector('#uploads .u-title');
-          if (title) title.textContent = t('uploads_done', { n: doneCount });
-          onDone();
-          // Hatasız bittiyse panel birkaç saniye sonra kendiliğinden kapanır; hata varsa kullanıcı görsün diye açık kalır.
-          clearTimeout(closeTimer);
-          if (failCount === 0) closeTimer = setTimeout(closePanel, AUTO_CLOSE_MS);
-        }
-        pump();
-      });
-  }
+  queue.add(items.map((it) => ({
+    file: it.file,
+    ctx: { parentId: it.parentId || 'root', relPath: it.relPath || '', onConflict: it.onConflict || 'version', targetNodeId: it.targetNodeId || null },
+    onFinish: it.onFinish ? (job, r) => { if (r?.complete) it.onFinish(r.complete); } : null,
+  })));
 }
 
 async function sha256(file) {
@@ -80,42 +58,62 @@ async function sha256(file) {
   return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-async function upload(it) {
-  const f = it.file;
-  const hash = await sha256(f).catch(() => null);
-  setState(it, t('uploading'), '', 0);
-  const start = await post('uploads', { filename: f.name, size: f.size, parent_id: it.parentId || 'root', sha256: hash, relative_path: it.relPath || null, on_conflict: it.onConflict || 'version', target_node_id: it.targetNodeId || null,
-    // Dosyanın cihazdaki tarihi (File.lastModified, ms): içinden tarih okunamayan dosyalarda "Tarih" bu olur (ARCHITECTURE §3.1).
-    modified_at: f.lastModified > 0 ? new Date(f.lastModified).toISOString() : null });
-  if (start.id === null) return finished(it, start.complete);
-  const chunk = start.chunk_size || OF.chunk;
-  let offset = start.received || 0;
+const makeError = (status, code, message, extra) => new ApiError(status, code, message, extra);
+
+async function upload(job, ctl) {
+  const f = job.file;
+  const c = job.ctx;
+  const { signal } = ctl;
+  let offset = 0;
+  let chunk = c.chunk || OF.chunk;
+  if (job.serverId) {
+    // Duraklatılmış ya da yeniden seçilmiş yarım yükleme: sunucunun aldığı yerden sür.
+    try {
+      offset = (await get(`uploads/${job.serverId}`, { signal })).received;
+    } catch (e) {
+      if (!(e instanceof ApiError) || e.status !== 404) throw e;
+      job.serverId = null; // süresi dolmuş: baştan başla
+    }
+  }
+  if (!job.serverId) {
+    if (c.sha === undefined) c.sha = await sha256(f).catch(() => null);
+    const start = await post('uploads', { filename: f.name, size: f.size, parent_id: c.parentId || 'root', sha256: c.sha, relative_path: c.relPath || null, on_conflict: c.onConflict || 'version', target_node_id: c.targetNodeId || null,
+      // Dosyanın cihazdaki tarihi (File.lastModified, ms): içinden tarih okunamayan dosyalarda "Tarih" bu olur (ARCHITECTURE §3.1).
+      modified_at: f.lastModified > 0 ? new Date(f.lastModified).toISOString() : null }, { signal });
+    if (start.id === null) return finished(start.complete);
+    job.serverId = start.id;
+    chunk = c.chunk = start.chunk_size || OF.chunk;
+    offset = start.received || 0;
+  }
+  ctl.progress(offset);
   let retries = 0;
   while (offset < f.size || f.size === 0) {
     const end = Math.min(offset + chunk, f.size);
     const last = end >= f.size;
     try {
-      const r = await api('PUT', `uploads/${start.id}?offset=${offset}${last ? '&complete=1' : ''}`, f.slice(offset, end));
+      const base = offset;
+      const r = await xhrPut(`/api/v1/uploads/${job.serverId}?offset=${offset}${last ? '&complete=1' : ''}`, f.slice(offset, end), {
+        csrf: OF.csrf, signal, makeError, onProgress: (n) => ctl.progress(base + n),
+      });
       offset = r.received;
       retries = 0;
-      setState(it, t('uploading') + ' · ' + fmtBytes(offset) + ' / ' + fmtBytes(f.size), '', f.size ? Math.round(offset * 100 / f.size) : 100);
-      if (r.complete) return finished(it, r.complete);
+      ctl.progress(offset);
+      if (r.complete) return finished(r.complete);
       if (f.size === 0) break;
     } catch (e) {
+      if (e?.name === 'AbortError') throw e;
       if (e instanceof ApiError && e.code === 'offset_mismatch') { offset = e.extra.received; continue; }
-      if (e instanceof ApiError && e.status !== 0 && e.status < 500) throw e;
-      if (++retries > 5) throw e;
-      await new Promise((r) => setTimeout(r, 1500 * retries));
-      offset = (await get(`uploads/${start.id}`).catch(() => ({ received: offset }))).received;
+      if (e instanceof ApiError && e.status !== 0 && e.status < 500) throw new Error(errMsg(e));
+      if (++retries > 5) throw new Error(errMsg(e));
+      await ctl.sleep(1500 * retries);
+      offset = (await get(`uploads/${job.serverId}`, { signal }).catch((e2) => { if (e2?.name === 'AbortError') throw e2; return { received: offset }; })).received;
     }
   }
-  return finished(it, await post(`uploads/${start.id}/complete`));
+  return finished(await post(`uploads/${job.serverId}/complete`, {}, { signal }));
 }
 
-function finished(it, res) {
-  doneCount++;
-  setState(it, res.status === 'unchanged' ? t('upload_done') + ' (=)' : t('upload_done'), 'ok', 100);
-  try { it.onFinish?.(res); } catch { /* yok say */ }
+function finished(res) {
+  return { status: res.status === 'unchanged' ? 'duplicate' : 'done', ref: res.node?.id || null, complete: res };
 }
 
 /** Bırakılan öğeleri (klasörler dahil) dosya listesine çevirir: [{file, relPath}] */

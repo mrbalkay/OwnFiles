@@ -109,6 +109,11 @@ function api_routes(?array $user, array $body, array $query, $stream): array
         ['POST', '#^/v1/zip$#', fn() => api_zip_create(api_need_user($user), $body)],
         ['GET', '#^/v1/zip/([0-9a-f]{32})$#', fn($m) => api_zip_get(api_need_user($user), $m[1], $query)],
         // Yükleme
+        ['GET', '#^/v1/uploads$#', fn() => api_ok(['uploads' => upload_list(api_uid($user))])],
+        ['GET', '#^/v1/uploads/history$#', fn() => api_ok(upload_history_list(api_uid($user), $query))],
+        ['POST', '#^/v1/uploads/history$#', fn() => api_ok(upload_history_report(api_uid($user), $body, api_source()), 201)],
+        ['DELETE', '#^/v1/uploads/history$#', fn() => api_ok(['deleted' => upload_history_clear(api_uid($user))])],
+        ['DELETE', "#^/v1/uploads/$uuid$#", fn($m) => api_ok(['ok' => upload_cancel($m[1], api_uid($user))])],
         ['POST', '#^/v1/uploads$#', fn() => api_upload_start(api_need_user($user), $body)],
         ['GET', "#^/v1/uploads/$uuid$#", fn($m) => api_ok(['received' => upload_received($m[1], api_uid($user))])],
         ['PUT', "#^/v1/uploads/$uuid$#", fn($m) => api_upload_chunk(api_need_user($user), $m[1], $query, $stream)],
