@@ -5,7 +5,7 @@
 import { OF, t, el, ICONS, fmtBytes, fmtDate, toast, errMsg, iconEl, kindOf, iconColor, store, can, canAll, isTextDoc, ownerLabel, copyText, ftIcon, nodeDate, listDate, fullDate } from './util.js';
 import { get, post, patch, del, qs, download, contentUrl } from './api.js';
 import { promptName, confirmBox, showMenu, closeMenu, pickFolder, conflictBox, shareDialog, versionsDialog, colorDialog, descriptionDialog, helpDialog, modal } from './dialogs.js';
-import { enqueue, collectDropped, setUploadDoneHandler } from './upload.js';
+import { enqueue, collectDropped, setUploadDoneHandler, renderUploadsPage } from './upload.js';
 import { openViewer } from './preview.js';
 import { tabbedPanel } from './panel.js';
 import { renderEditor, leaveEditor, editorHash } from './editor.js';
@@ -24,7 +24,7 @@ const STORAGE_PAGE = 50;
 
 /* ---------------------------------------------------------------- yönlendirme */
 
-const SIMPLE = ['home', 'starred', 'recent', 'shared', 'links', 'trash', 'storage'];
+const SIMPLE = ['home', 'starred', 'recent', 'shared', 'links', 'trash', 'storage', 'uploads'];
 function parseRoute() {
   const raw = location.hash.replace(/^#\/?/, '');
   const [pathPart, query = ''] = raw.split('?');
@@ -50,7 +50,7 @@ function searchHash(f) {
 }
 
 const NAV = [['files', 'home', 'my_files'], ['home', 'homeIco', 'nav_home'], ['shared', 'people', 'shared_with_me'], ['recent', 'recent', 'recent'],
-  ['starred', 'star', 'starred'], ['links', 'link', 'links'], ['trash', 'trash', 'trash'], ['storage', 'storage', 'storage']];
+  ['starred', 'star', 'starred'], ['links', 'link', 'links'], ['trash', 'trash', 'trash'], ['storage', 'storage', 'storage'], ['uploads', 'upload', 'uploads']];
 function renderNav() {
   const cur = S.route.name === 'files' && S.folderNode && S.folderNode.access !== 'owner' ? 'shared' : S.route.name;
   $('nav').replaceChildren(...NAV.map(([r, icon, key]) => {
@@ -97,6 +97,17 @@ async function load(fresh = false) {
 }
 
 async function loadInner(r) {
+  if (r.name === 'uploads') {
+    // Yüklemeler sayfası (upload-ui.js): süren, yarım kalan yüklemeler ve geçmiş; kendi verisini kendisi çeker.
+    S.nodes = [];
+    $('selbar').hidden = true;
+    refreshDetails();
+    const box = el('div', { class: 'view-box' });
+    view.replaceChildren(box);
+    renderUploadsPage(box);
+    usage();
+    return;
+  }
   if (r.name === 'edit') {
     $('selbar').hidden = true;
     refreshDetails();
@@ -176,12 +187,13 @@ async function usage() {
 
 /* ---------------------------------------------------------------- çizim */
 
-const TITLES = { home: 'nav_home', starred: 'starred', recent: 'recent', shared: 'shared_with_me', links: 'links', trash: 'trash', storage: 'storage' };
+const TITLES = { home: 'nav_home', starred: 'starred', recent: 'recent', shared: 'shared_with_me', links: 'links', trash: 'trash', storage: 'storage', uploads: 'uploads' };
 const inSharedTree = () => S.route.name === 'files' && S.folderNode && S.folderNode.access !== 'owner';
 const showOwner = () => ['shared', 'search', 'starred', 'home'].includes(S.route.name) || inSharedTree();
 
 function render() {
   const r = S.route;
+  if (r.name === 'uploads') return; // kendi görünümünü upload-ui.js çizer
   const head = el('div', { class: 'view-head' });
   if (r.name === 'files') {
     const crumbs = el('nav', { class: 'crumbs', 'aria-label': 'breadcrumb' });
@@ -552,7 +564,7 @@ function renderSelbar() {
 let panelKey = null;
 function refreshDetails(force = false) {
   const box = $('details');
-  const on = S.details && S.route.name !== 'edit';
+  const on = S.details && S.route.name !== 'edit' && S.route.name !== 'uploads';
   box.hidden = !on;
   $('infoBtn').classList.toggle('on', on);
   $('infoBtn').setAttribute('aria-pressed', on ? 'true' : 'false');
@@ -870,7 +882,8 @@ async function startUploads(list) {
   if (!list.length) return;
   const parentId = targetFolder();
   const here = S.route.name === 'files' && currentFolder() === parentId;
-  if (!here) location.hash = parentId ? '#/files/' + parentId : '#/files';
+  // Yüklemeler sayfasından yüklenirken sayfada kalınır (ilerleme orada izlenir).
+  if (!here && S.route.name !== 'uploads') location.hash = parentId ? '#/files/' + parentId : '#/files';
   const names = new Set(here ? S.nodes.map((n) => n.name.normalize('NFC').toLocaleLowerCase('tr')) : []);
   let rule = null;
   const items = [];
@@ -889,7 +902,7 @@ async function startUploads(list) {
   enqueue(items);
 }
 
-setUploadDoneHandler(() => { if (S.route.name !== 'edit') load(); });
+setUploadDoneHandler(() => { if (S.route.name !== 'edit' && S.route.name !== 'uploads') load(); });
 
 $('fileInput').addEventListener('change', (e) => { startUploads([...e.target.files].map((file) => ({ file, relPath: '' }))); e.target.value = ''; });
 $('folderInput').addEventListener('change', (e) => {

@@ -1,0 +1,106 @@
+/* Ortak yükleme paneli ve "Yüklemeler" sayfası (OwnMemories ve OwnFiles'ta aynı dosya; upload-ui.js).
+   Renkler iki uygulamanın kendi değişkenlerinden gelir: var(--a, var(--b)) ilk tanımlı olanı kullanır. */
+.upx-panel, .upx-page {
+  --upx-ink: var(--ink);
+  --upx-mut: var(--muted, var(--mut));
+  --upx-line: var(--line);
+  --upx-acc: var(--accent, var(--acc));
+  --upx-ok: var(--ok);
+  --upx-bad: var(--danger);
+  --upx-warn: var(--warn, #b7791f);
+  --upx-track: var(--sunken, var(--card));
+  --upx-card: var(--surface, var(--panel));
+  --upx-hover: var(--sunken, var(--hover));
+}
+
+/* ------------------------------------------------------------------ satır */
+.upx-list { list-style: none; margin: 0; padding: 0; }
+.upx-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--upx-line); font-size: 13px; }
+.upx-row:first-child { border-top: 0; }
+.upx-main { flex: 1; min-width: 0; display: grid; gap: 5px; }
+.upx-name { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; min-width: 0; color: var(--upx-ink); }
+.upx-name-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; color: inherit; text-decoration: none; }
+a.upx-name-t:hover { text-decoration: underline; }
+.upx-size, .upx-meta { color: var(--upx-mut); white-space: nowrap; font-variant-numeric: tabular-nums; font-size: 12px; }
+.upx-meta { white-space: normal; }
+.upx-state { color: var(--upx-mut); font-size: 12px; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.upx-row.ok .upx-state { color: var(--upx-ok); }
+.upx-row.err .upx-state { color: var(--upx-bad); white-space: normal; }
+.upx-row.paused .upx-state { color: var(--upx-warn); }
+.upx-bar { height: 4px; border-radius: 2px; background: var(--upx-track); overflow: hidden; }
+.upx-bar i { display: block; height: 100%; width: 0; background: var(--upx-acc); border-radius: inherit; transition: width .3s ease; }
+.upx-bar.big { height: 6px; border-radius: 3px; }
+.upx-row.ok .upx-bar i { background: var(--upx-ok); }
+.upx-row.err .upx-bar i { background: var(--upx-bad); }
+.upx-row.paused .upx-bar i { background: var(--upx-warn); }
+.upx-row.mut .upx-bar i { background: var(--upx-mut); }
+.upx-row.run .upx-bar i { background-image: linear-gradient(90deg, transparent, rgba(255, 255, 255, .35), transparent); background-size: 200% 100%; animation: upx-shine 1.6s linear infinite; }
+@keyframes upx-shine { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .upx-row.run .upx-bar i { animation: none; } }
+.upx-acts { display: flex; gap: 2px; flex: none; }
+.upx-ib { width: 30px; height: 30px; border-radius: 50%; border: 0; background: none; color: var(--upx-mut); display: grid; place-items: center; cursor: pointer; padding: 0; flex: none; }
+.upx-ib svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.upx-ib:hover { background: var(--upx-hover); color: var(--upx-ink); }
+.upx-ib.danger:hover { color: var(--upx-bad); }
+.upx-ib:focus-visible { outline: 2px solid var(--upx-acc); outline-offset: 1px; }
+
+/* ------------------------------------------------------------------ sağ alt panel */
+.uploads.upx-panel { display: flex; flex-direction: column; max-height: min(60vh, 520px); overflow: hidden; }
+.upx-panel .upx-head { display: flex; align-items: center; gap: 6px; flex: none; }
+.upx-panel .upx-titles { flex: 1; min-width: 0; display: grid; }
+.upx-panel .upx-title { font-size: 14px; color: var(--upx-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.upx-panel .upx-sub { font-size: 12px; font-weight: 400; color: var(--upx-mut); font-variant-numeric: tabular-nums; }
+.upx-panel .upx-sub:empty { display: none; }
+.upx-link { font-size: 12.5px; font-weight: 500; color: var(--upx-acc); text-decoration: none; white-space: nowrap; padding: 4px 6px; border-radius: 6px; }
+.upx-link:hover { background: var(--upx-hover); }
+.upx-panel .upx-list { overflow-y: auto; min-height: 0; flex: 1; }
+.upx-panel .upx-list li { display: flex; padding: 9px var(--upx-pad-x, 0); }
+.upx-tg { display: flex; flex: none; }
+.upx-note { display: flex; justify-content: space-between; gap: 8px; align-items: center; font-size: 12.5px; padding: 8px 10px; margin: 4px 0; border-radius: 8px; background: var(--upx-track); color: var(--upx-ink); }
+.upx-note[hidden] { display: none; }
+.upx-note a { color: var(--upx-acc); font-weight: 500; text-decoration: none; }
+
+/* ------------------------------------------------------------------ sayfa */
+.upx-page { max-width: 880px; margin: 0 auto; padding: 8px 4px 48px; color: var(--upx-ink); }
+.upx-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin: 8px 0 20px; }
+.upx-top h1 { margin: 0 0 4px; font-size: 24px; }
+.upx-top-acts, .upx-ctrls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.upx-top-acts .btn svg, .upx-ctrls .btn svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.upx-hint { color: var(--upx-mut); margin: 0; font-size: 13.5px; line-height: 1.5; }
+.upx-sec { margin: 0 0 28px; }
+.upx-sec[hidden] { display: none; }
+.upx-sec h2 { font-size: 15px; margin: 0 0 10px; }
+.upx-sec-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.upx-sec-h h2 { margin: 0; }
+.upx-sec > .upx-hint { margin: -4px 0 10px; }
+.upx-card { background: var(--upx-card); border: 1px solid var(--upx-line); border-radius: 14px; padding: 4px 16px; }
+.upx-sum { display: grid; gap: 6px; padding: 12px 0; border-bottom: 1px solid var(--upx-line); }
+.upx-sum-t { font-weight: 600; font-variant-numeric: tabular-nums; }
+.upx-sum-m { font-size: 12.5px; color: var(--upx-mut); font-variant-numeric: tabular-nums; }
+.upx-sum-m:empty { display: none; }
+.upx-page .upx-row { padding: 12px 0; font-size: 14px; }
+.upx-page .upx-list .upx-row:first-child { border-top: 0; }
+.upx-empty { text-align: center; padding: 36px 16px 40px; color: var(--upx-mut); border: 1px dashed var(--upx-line); border-radius: 14px; margin-bottom: 28px; }
+.upx-empty[hidden] { display: none; }
+.upx-empty svg { width: 36px; height: 36px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; opacity: .7; }
+.upx-empty p { margin: 8px 0 0; }
+.upx-chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 10px; }
+.upx-chip { border: 1px solid var(--upx-line); background: transparent; color: var(--upx-ink); border-radius: 999px; padding: 5px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+.upx-chip:hover { background: var(--upx-hover); }
+.upx-chip.on { background: var(--upx-acc); border-color: var(--upx-acc); color: var(--accent-ink, var(--acc-ink, #fff)); }
+.upx-hist .upx-row { gap: 12px; }
+.upx-hist-empty { padding: 16px 0; }
+.upx-hist-empty[hidden] { display: none; }
+.upx-badge { flex: none; font-size: 12px; padding: 3px 9px; border-radius: 999px; white-space: nowrap; background: var(--upx-track); color: var(--upx-mut); }
+.upx-badge.ok { color: var(--upx-ok); background: color-mix(in srgb, var(--upx-ok) 12%, transparent); }
+.upx-badge.err { color: var(--upx-bad); background: color-mix(in srgb, var(--upx-bad) 12%, transparent); cursor: help; }
+.upx-src { display: inline-grid; color: var(--upx-mut); flex: none; }
+.upx-src svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.upx-more { display: flex; justify-content: center; margin-top: 12px; }
+.upx-more .btn[hidden], .upx-clear[hidden] { display: none; }
+@media (max-width: 600px) {
+  .upx-page { padding: 4px 0 40px; }
+  .upx-top h1 { font-size: 21px; }
+  .upx-card { padding: 2px 12px; border-radius: 12px; }
+  .upx-hist .upx-badge { font-size: 11px; padding: 2px 7px; }
+}

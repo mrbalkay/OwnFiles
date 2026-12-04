@@ -71,6 +71,7 @@ Blob yazımı: kaynak özeti her zaman yeniden hesaplanır → `tmp/`'ye kopya �
 ## 3. Veritabanı (özet — kesin hali `web/install/schema.sql`)
 
 - `users` (quota_bytes NULL = sınırsız; used_bytes = tüm sürümler + çöp), `api_tokens` (platform `ios`/`windows`), `site_settings`, `rate_limits`, `audit_log`, `jobs`, `uploads`
+- `upload_history` (şema 6) — biten her yükleme (web + iOS/Windows): `done`/`duplicate`/`failed`/`canceled`/`expired`, node_id, parent_id, relative_path, hata; 90 günden eskiler bakımda silinir. Web "Yüklemeler" sayfası (`#/uploads`) okur
 - `video_probes` (şema 4) — sha256 PK; ffprobe sonucu: container (`mp4` = MP4/MOV/M4V, `webm` = WebM/MKV, diğer), vcodec, acodec,
   pix_fmt, width, height, duration, playable, probed_at. İçeriğe bağlıdır, bir kez yoklanır; blob GC siler
 - `content_meta` (şema 5) — sha256 PK; içerikten okunan tarih: taken_at (UTC, NULL = dosyada tarih yok), source
@@ -205,6 +206,11 @@ Listeler, sıralama (`sort=date`) ve tarih filtreleri dosyanın kopyalandığı/
 | PUT | `uploads/{id}?offset=N[&complete=1]` | ham bayt (≤ 50 MB) veya `Content-Range` | `{received}` (+`complete`) |
 | GET | `uploads/{id}` | – | `{received}` |
 | POST | `uploads/{id}/complete` | – | `{status:"created"\|"versioned"\|"unchanged"\|"renamed"\|"conflict_copy", node}` |
+| GET | `uploads` | – | `{uploads:[{id,filename,size,received,source,parent_id,relative_path,target_node_id,created_at,expires_at}]}` — süresi dolmamış yarım yüklemeler |
+| DELETE | `uploads/{id}` | – | `{ok}` — yarım yüklemeyi iptal eder, geçmişe `canceled` yazar |
+| GET | `uploads/history?status=done,failed&before=<id>&limit=100` | – | `{items:[{id,filename,relative_path,parent_id,size,status,source,node_id,error,started_at,finished_at}], next}` (en yeni önce) |
+| POST | `uploads/history` | `{filename,size,status:"duplicate"\|"failed"\|"canceled",error?,upload_id?,relative_path?,parent_id?}` | 201 — sunucunun görmediği sonucu ekler |
+| DELETE | `uploads/history` | – | `{deleted}` |
 
 | GET | `nodes/{id}/members` | – | `{owner:{id,name,email}, members:[{user_id,name,email,role,inherited_from:null\|id}]}` — kişi başına en yüksek rol; `inherited_from` = üyeliğin geldiği üst klasör |
 | POST | `nodes/{id}/members` | `{email, role:"viewer"\|"commenter"\|"editor"}` | 201 `{member}` (varsa rolü günceller); kullanıcı yoksa 404 `user_not_found`; sahip ya da düzenleyen; sahip üye olamaz (422 `field=email`) |

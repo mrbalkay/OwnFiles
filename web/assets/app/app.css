@@ -296,6 +296,8 @@ h2.sec-title { margin: 8px 0 12px; }
 .uploads .u-name span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .uploads .u-state { color: var(--mut); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .uploads .u-state.ok { color: var(--ok); } .uploads .u-state.bad { color: var(--danger); }
+.uploads.upx-panel { --upx-pad-x: 16px; } /* ortak panel (uploads.css): satırlar kenara yapışmasın */
+.uploads .upx-note { margin: 8px 16px 0; }
 .uploads progress { width: 100%; height: 3px; appearance: none; border: 0; background: var(--line); border-radius: 2px; margin-top: 6px; display: block; }
 .uploads progress::-webkit-progress-bar { background: var(--line); border-radius: 2px; }
 .uploads progress::-webkit-progress-value { background: var(--acc); border-radius: 2px; }

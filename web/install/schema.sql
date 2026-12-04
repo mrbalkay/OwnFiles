@@ -195,6 +195,25 @@ CREATE TABLE IF NOT EXISTS uploads (
   KEY ix_uploads_user (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Yükleme geçmişi (migration 006)
+CREATE TABLE IF NOT EXISTS upload_history (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  user_id INT UNSIGNED NOT NULL,
+  upload_id CHAR(36) CHARACTER SET ascii NULL,
+  filename VARCHAR(255) NOT NULL,
+  relative_path VARCHAR(1024) NULL,
+  parent_id CHAR(36) CHARACTER SET ascii NULL,
+  size BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  status VARCHAR(16) CHARACTER SET ascii NOT NULL,
+  source VARCHAR(16) NOT NULL DEFAULT 'web',
+  node_id CHAR(36) CHARACTER SET ascii NULL,
+  error VARCHAR(500) NULL,
+  started_at DATETIME NULL,
+  finished_at DATETIME NOT NULL,
+  KEY ix_upload_history_user (user_id, id),
+  KEY ix_upload_history_finished (finished_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS site_settings (
   `key` VARCHAR(64) NOT NULL PRIMARY KEY,
   value MEDIUMTEXT NULL
