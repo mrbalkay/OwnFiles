@@ -102,6 +102,8 @@ internal sealed class AppHost : IDisposable
         _tray = new TrayIcon(this);
         try
         {
+            // İlk çalıştırma: kurulumdaki "Windows ile başlat" seçimi (HKCU Run) ayara aktarılır.
+            if (!File.Exists(AppPaths.Settings)) SaveSettings(Settings with { StartWithWindows = AutoStart.IsEnabled() });
             AutoStart.Set(Settings.StartWithWindows);
         }
         catch (Exception e) when (e is UnauthorizedAccessException or IOException or System.Security.SecurityException)
