@@ -1,0 +1,16 @@
+<Project>
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <OwnVersion>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)version.txt').Trim())</OwnVersion>
+    <Version>$(OwnVersion)</Version>
+    <AssemblyVersion>$(OwnVersion).0</AssemblyVersion>
+    <FileVersion>$(OwnVersion).0</FileVersion>
+    <Company>Own</Company>
+    <Authors>Mehmet BALKAY</Authors>
+    <Product>Own</Product>
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+</Project>
