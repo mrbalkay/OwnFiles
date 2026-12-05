@@ -26,9 +26,9 @@ jobs:
       DOTNET_NOLOGO: '1'
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
 
@@ -45,6 +45,11 @@ jobs:
 
       - name: Own.Core testleri
         run: dotnet test windows/tests/Own.Core.Tests/Own.Core.Tests.csproj -c Release --no-build --logger "trx;LogFileName=core.trx" --results-directory windows/artifacts/test-results
+
+      - name: Own.CloudFiles testleri (gerçek Cloud Files; bloklamaz)
+        continue-on-error: true
+        timeout-minutes: 10
+        run: dotnet test windows/tests/Own.CloudFiles.Tests/Own.CloudFiles.Tests.csproj -c Release --no-build --logger "console;verbosity=normal" --logger "trx;LogFileName=cloudfiles.trx" --results-directory windows/artifacts/test-results
 
       - name: Yayımla (win-x64, kendi içinde)
         run: dotnet publish windows/src/Own.App/Own.App.csproj -c Release -r win-x64 --self-contained -p:PublishSingleFile=false -o windows/artifacts/publish
@@ -66,10 +71,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "iscc başarısız: $LASTEXITCODE" }
           $exe = Join-Path $out "Own-Setup-$v.exe"
           if (-not (Test-Path $exe)) { throw "Kurulum dosyası yok: $exe" }
-          $notes = (Get-Content windows/release-notes.md -Raw).Trim()
+          $notes = (Get-Content windows/release-notes.md -Raw).Replace("`r`n", "`n").Trim()
           ./windows/installer/latest-json.ps1 -Version $v -Installer $exe -Out (Join-Path $out 'latest.json') -Notes $notes
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: Own-Setup-${{ steps.ver.outputs.version }}
           path: |
@@ -77,7 +82,7 @@ jobs:
             windows/artifacts/installer/latest.json
           if-no-files-found: error
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: test-results
