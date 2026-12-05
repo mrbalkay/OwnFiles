@@ -75,4 +75,5 @@ public sealed record ErrorDetail(string? Code, string? Message, string? Field);
 [JsonSerializable(typeof(ErrorBody))]
 [JsonSerializable(typeof(RemoteNode))]
 [JsonSerializable(typeof(JsonElement))]
+[JsonSerializable(typeof(Own.Core.Transfer.UploadJournal))]
 public sealed partial class OwnJsonContext : JsonSerializerContext;
