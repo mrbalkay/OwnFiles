@@ -238,6 +238,13 @@ public sealed class SyncEngine
         }
     }
 
+    /// <summary>Testler için: tek uzlaştırma turu (döngü ve uzun yoklama olmadan).</summary>
+    internal async Task<string> RunSinglePassAsync(bool full = true, CancellationToken ct = default)
+    {
+        RefreshIndexes();
+        return (await PassAsync(full, ct)).ToString();
+    }
+
     private enum PassOutcome
     {
         Done,
